@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cambrian shallows - core tests</title>
+<style>
+body{max-width:760px;margin:2rem auto;padding:0 1rem;font:16px/1.5 system-ui,sans-serif;color:#1d2a22;background:#f3f6f2}
+h1{font-size:1.5rem}
+.pass{color:#176b35}
+.fail{color:#b42318}
+pre{white-space:pre-wrap;background:#e4ebe3;padding:1rem;border-radius:8px}
+</style>
+</head>
+<body>
+<h1>Core helper tests</h1>
+<p>This page checks a few shared simulation rules without installing anything.</p>
+<p id="summary" role="status">Running tests...</p>
+<pre id="results"></pre>
+<script src="../Cambrian-shallows-core.js"></script>
+<script>
+const testResults=[];
+function test(name,check){
+  try{
+    check();
+    testResults.push({name,passed:true});
+  }catch(error){
+    testResults.push({name,passed:false,message:error.message});
+  }
+}
+function equal(actual,expected){
+  if(actual!==expected)throw new Error(`Expected ${expected}, got ${actual}`);
+}
+function near(actual,expected){
+  if(Math.abs(actual-expected)>1e-9)throw new Error(`Expected ${expected}, got ${actual}`);
+}
+
+test('clamp keeps values inside the range',()=>{
+  equal(clamp(5,0,10),5);
+  equal(clamp(-2,0,10),0);
+  equal(clamp(12,0,10),10);
+});
+test('zero-strength mutations keep supported traits unchanged',()=>{
+  equal(mutateExponentialTrait(1,0,R.speed),1);
+  equal(mutateExponentialTrait(0.6,0,R.birthMassFraction),0.6);
+});
+test('gestation and hatching scale with birth mass',()=>{
+  near(gestationDuration(DEFAULT_BIRTH_MASS_FRACTION,1000),1000);
+  near(gestationDuration(DEFAULT_BIRTH_MASS_FRACTION*2,1000),2000);
+  near(hatchDuration(DEFAULT_BIRTH_MASS_FRACTION*2),HATCHING_YEARS*2);
+});
+test('resource bites never exceed available mass',()=>{
+  equal(resourceBiteMassKg({massKg:10,maxMassKg:10,biteMassKg:2}),2);
+  equal(resourceBiteMassKg({massKg:0.5,maxMassKg:10,biteMassKg:2}),0.5);
+  equal(resourceBiteMassKg({massKg:5,maxMassKg:0,biteMassKg:2}),0);
+});
+test('group helpers distinguish group size from member mass',()=>{
+  const group={groupSize:4,massKg:20,maxMassKg:40};
+  equal(animalGroupSize(group),4);
+  equal(animalMemberMassKg(group),5);
+  equal(animalMemberMaxMassKg(group),10);
+});
+test('group collision radii use each animal member size',()=>{
+  const member={massKg:5,groupSize:1},group={massKg:20,groupSize:4};
+  near(animalBodyRadius(group),animalBodyRadius(member));
+  near(animalVerticalRadius(group),animalVerticalRadius(member));
+});
+test('a group reserve includes one base reserve per member',()=>{
+  near(energyReserveKcal({groupSize:4,massKg:20}),4*ENERGY_BASE_KCAL+20*ENERGY_PER_KG_KCAL);
+});
+test('descendants are compared only with their parent species holotype',()=>{
+  const root={id:1,parentSpeciesId:null,holotypeProfile:[0]};
+  const branch={id:2,parentSpeciesId:1,holotypeProfile:[0.2]};
+  const match=closestSpeciesByHolotype([0],[root,branch],branch.id);
+  equal(match.closest,branch);
+  near(match.distance,0.2);
+});
+test('unrelated root species are considered only for initial founders',()=>{
+  const root={id:1,parentSpeciesId:null,holotypeProfile:[0]};
+  const branch={id:2,parentSpeciesId:1,holotypeProfile:[0.2]};
+  const match=closestSpeciesByHolotype([0.2],[root,branch]);
+  equal(match.closest,root);
+  equal(match.distance,0.2);
+});
+test('a species profile is reassigned only when nearer the new holotype',()=>{
+  equal(isProfileCloserTo([0.2],[0.3],[0]),true);
+  equal(isProfileCloserTo([0],[0.2],[0]),false);
+  equal(isProfileCloserTo([0.1],[0.2],[0]),false);
+});
+test('scale ruler lengths use readable metric steps',()=>{
+  near(niceScaleLength(0.13),0.1);
+  near(niceScaleLength(0.75),0.5);
+  near(niceScaleLength(1.3),1);
+  near(niceScaleLength(8),5);
+  near(niceScaleLength(18),10);
+});
+
+const failures=testResults.filter(result=>!result.passed);
+document.querySelector('#summary').textContent=`${testResults.length-failures.length} of ${testResults.length} tests passed`;
+document.querySelector('#summary').className=failures.length?'fail':'pass';
+document.querySelector('#results').textContent=testResults.map(result=>`${result.passed?'PASS':'FAIL'} ${result.name}${result.message?`\n  ${result.message}`:''}`).join('\n');
+</script>
+</body>
+</html>

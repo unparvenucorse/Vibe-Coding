@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cambrian shallows</title>
+<style>
+:root{--bg:#f3f6f2;--panel:#e4ebe3;--ink:#1d2a22;--mute:#5c6d62;--sky:#cfe3e0;--ground:#a9c9b5;--plant:#4f8a4a;--line:#9db3a6;--btn:#1d2a22;--btnink:#f3f6f2;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101a15;--panel:#18261e;--ink:#e3eee6;--mute:#8da396;--sky:#0a1514;--ground:#17352c;--plant:#6fbf68;--line:#3b5546;--btn:#e3eee6;--btnink:#101a15;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#101a15;--panel:#18261e;--ink:#e3eee6;--mute:#8da396;--sky:#0a1514;--ground:#17352c;--plant:#6fbf68;--line:#3b5546;--btn:#e3eee6;--btnink:#101a15;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Trebuchet MS",Verdana,sans-serif;line-height:1.4}
+main{max-width:900px;margin:0 auto;padding:16px}
+h1{font-size:1.4rem;margin:0 0 4px}
+p{margin:0 0 12px;color:var(--mute);font-size:.9rem;max-width:70ch}
+#wrap{position:relative;border-radius:10px;overflow:hidden;background:var(--sky)}
+#wrap canvas{display:block;width:100%;touch-action:none;cursor:grab}
+#info{position:absolute;top:8px;left:8px;width:200px;background:var(--panel);color:var(--ink);border-radius:8px;padding:8px 10px;font-size:.78rem;opacity:.96}
+#info h2{font-size:.9rem;margin:0 0 6px}
+.row{margin:4px 0}.row span{float:right;font-weight:bold}
+.bar{height:5px;background:var(--line);border-radius:3px;clear:both;overflow:hidden}.bar i{display:block;height:100%;background:var(--plant)}
+.ctl{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin:12px 0}
+button{background:var(--btn);color:var(--btnink);border:0;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--plant);outline-offset:2px}
+label{font-size:.85rem;color:var(--mute);display:flex;flex-direction:column;gap:2px}
+label.chk{flex-direction:row;align-items:center;gap:6px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-top:12px}
+.stat{background:var(--panel);border-radius:8px;padding:8px 10px;font-size:.8rem;color:var(--mute)}
+.stat b{display:block;font-size:1.15rem;color:var(--ink)}
+#h{width:100%;display:block;border-radius:8px;background:var(--panel)}
+#msg{color:#c0432f;font-weight:bold;min-height:1.3em}
+.legend{font-size:.8rem;color:var(--mute);margin:6px 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Cambrian shallows</h1>
+<p>Primitive fish eat, lay eggs once they are well fed (an egg takes time to gestate, then to hatch, and predators can eat it), and each hatchling’s speed, size and diet drift slightly. Green fish graze on seaweed, red toothy ones hunt smaller fish, and seaweed spreads by seeding its neighbours. Well-fed creatures rest instead of eating, and hatchlings start small and grow. Plants grow back and are eaten bite by bite, and creatures die of old age. Plants have no population cap, speed gets expensive fast, and hungry creatures slow down to save energy. Dead creatures leave corpses holding whatever energy they had left, which omnivores and predators can scavenge, and meat is far richer than plants. Starvation lowers the diet a fish needs before it will eat meat, with eggs and corpses needing less than live prey, so even grazers will scavenge when desperate. Click a creature to inspect it. The shallows span a globe beneath a thin atmosphere, with space beyond. At low altitude the camera skims the seabed; zooming out returns to a north-up, top-down view. Drag to orbit, scroll or use the buttons to zoom, WASD to move the camera and Q/E to turn it.</p>
+<div id="wrap"><div id="info" hidden></div></div>
+<div id="msg"></div>
+<div class="ctl">
+<button id="pause">Pause</button>
+<button id="reset">Reset</button>
+<button id="zi">Zoom in</button>
+<button id="zo">Zoom out</button>
+<label class="chk"><input type="checkbox" id="follow" checked> Follow selected</label>
+</div>
+<div class="ctl">
+<label>Sim speed <span id="spv">1.00×</span><input id="spd" type="range" min="0.02" max="6" step="0.02" value="1"></label>
+<label>Mutation size <input id="mut" type="range" min="0.005" max="0.15" step="0.005" value="0.03"></label>
+<label>Plant growth <input id="food" type="range" min="0.1" max="2" step="0.05" value="0.8"></label>
+</div>
+<div class="stats">
+<div class="stat">Population<b id="sP">0</b></div>
+<div class="stat">Avg speed<b id="sS">0</b></div>
+<div class="stat">Avg size<b id="sZ">0</b></div>
+<div class="stat">Avg diet (0 plants, 1 meat)<b id="sD">0</b></div>
+<div class="stat">Generations (max)<b id="sG">0</b></div>
+<div class="stat">Eggs<b id="sE">0</b></div>
+<div class="stat">Plants<b id="sPl">0</b></div>
+</div>
+<p class="legend" style="margin-top:12px">History of average traits (normalised): blue speed, gold size, red diet.</p>
+<canvas id="h" width="800" height="140"></canvas>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const W=800,H=480,PLANET_R=600,OCEAN_DEPTH=50;
+const OCEAN_R=PLANET_R+OCEAN_DEPTH,ATMOSPHERE_R=OCEAN_R+100,MIN_CAMERA_R=PLANET_R+16,MAX_CAMERA_R=10000,$=id=>document.getElementById(id);
+const R={speed:[0.15,2.5],size:[3,13]};
+const GEST=100,HATCH=160,GROW=300,ROT=500,CORPSE_MULT=2;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// ---------- three.js setup ----------
+const wrap=$('wrap'),scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(45,1.6,1,10000);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+wrap.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xdff9ff,0x8a7a50,0.9));
+const sun=new THREE.DirectionalLight(0xffffff,0.7);sun.position.set(-300,500,200);scene.add(sun);
+// ---------- ocean helpers: fish, seaweed and seabed ----------
+const timeU={value:0},EC=5;
+const sphereG=new THREE.SphereGeometry(1,16,12),mouthG=new THREE.SphereGeometry(1,8,6);
+const tailG=new THREE.ConeGeometry(0.55,0.9,4);tailG.rotateZ(-Math.PI/2);tailG.translate(-0.45,0,0);tailG.scale(1,1.15,0.18);
+const finG=new THREE.ConeGeometry(0.28,0.55,3);finG.translate(0,0.275,0);finG.scale(1,1,0.2);
+const toothG=new THREE.ConeGeometry(1,1,5);toothG.rotateZ(-Math.PI/2);toothG.translate(0.5,0,0);
+const eyeG=new THREE.SphereGeometry(0.14,8,6),pupG=new THREE.SphereGeometry(0.075,6,5);
+const EYE=new THREE.Color(0xf4f4ee),PUP=new THREE.Color(0x101010),MOUTH=new THREE.Color(0x3a0d12),TOOTH=new THREE.Color(0xf6f1e4);
+const fishMat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+const fishY=c=>2.5+c.size*0.7;
+const M4=(x,y,z,sx,sy,sz,rx=0,ry=0,rz=0)=>new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,rz)),new THREE.Vector3(sx,sy,sz));
+// merge coloured parts into one geometry so each fish costs only two draw calls
+function mergeGeos(parts){
+  const pos=[],nor=[],col=[];
+  for(const [g0,m,c] of parts){
+    const g=g0.index?g0.toNonIndexed():g0.clone();g.applyMatrix4(m);
+    const p=g.attributes.position.array,nn=g.attributes.normal.array;
+    for(let i=0;i<p.length;i++){pos.push(p[i]);nor.push(nn[i])}
+    for(let i=0;i<p.length/3;i++)col.push(c.r,c.g,c.b);
+  }
+  const out=new THREE.BufferGeometry();
+  out.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  out.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));
+  out.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+  return out;
+}
+const GR=new THREE.Color(0x8b9087),GR2=new THREE.Color(0x6f746b);
+const corpseGeo=mergeGeos([[sphereG,M4(0,0,0,1,0.55,0.45),GR],[tailG,M4(-0.95,0,0,1,1,1),GR2],[finG,M4(-0.05,0.45,0,1,1,1),GR2]]);
+function buildFish(c){
+  const d=c.diet,hue=150-d*145;
+  const bc=new THREE.Color(`hsl(${Math.round(hue)},48%,${Math.round(52-d*8)}%)`),fc=new THREE.Color(`hsl(${Math.round((hue+25)%360)},62%,40%)`);
+  const parts=[[sphereG,M4(0,0,0,1,0.55,0.45),bc],[finG,M4(-0.05,0.45,0,1,1,1,0,0,0.4),fc],
+    [eyeG,M4(0.5,0.13,0.33,1,1,1),EYE],[eyeG,M4(0.5,0.13,-0.33,1,1,1),EYE],
+    [pupG,M4(0.57,0.14,0.41,1,1,1),PUP],[pupG,M4(0.57,0.14,-0.41,1,1,1),PUP],
+    [mouthG,M4(0.93,0,0,0.1,0.05+0.08*d,0.16+0.12*d),MOUTH]];
+  for(const s of [-1,1])parts.push([finG,M4(0.2,-0.18,0.4*s,0.7,0.7,0.7,s*1.2,0,0.5),fc]);
+  // teeth: none for grazers, short and blunt for omnivores, long and sharp for predators
+  const n=d<0.25?0:Math.round(2+d*5),len=0.12+0.42*d,rad=0.025+0.05*(1.2-d);
+  for(let row=0;row<2;row++)for(let i=0;i<n;i++){
+    const z=n>1?(i/(n-1)-0.5)*0.5:0;
+    parts.push([toothG,M4(0.9-Math.abs(z)*0.3,row?-0.07:0.06,z,len,rad,rad,0,0,row?0.25:-0.25),TOOTH]);
+  }
+  const geo=mergeGeos(parts),tg=mergeGeos([[tailG,M4(0,0,0,1,1,1),fc]]);
+  const fg=new THREE.Group(),tail=new THREE.Group();
+  tail.position.x=-0.95;tail.add(new THREE.Mesh(tg,fishMat));
+  fg.add(new THREE.Mesh(geo,fishMat),tail);
+  fg.userData={tail,geos:[geo,tg]};
+  return fg;
+}
+function seaweedGeo(){
+  const pos=[],col=[],idx=[],SEG=6,blades=[[0,7,0.9,0],[2.1,5.4,0.75,1],[4.2,6.4,0.8,2]];
+  const base=new THREE.Color(0x1e6b46),tip=new THREE.Color(0xa8dc6c),cc=new THREE.Color();
+  for(const [ang,h,w,b] of blades){
+    const ua=[Math.cos(ang),Math.sin(ang)],va=[-Math.sin(ang),Math.cos(ang)],o=pos.length/3;
+    const ox=Math.cos(ang+1.6)*0.7,oz=Math.sin(ang+1.6)*0.7;
+    for(let j=0;j<=SEG;j++){
+      const t=j/SEG,y=t*h,bend=Math.sin(t*2.2)*0.9,hw=w*0.5*(1-t*0.85)+0.05;
+      const cx=ox+va[0]*bend,cz=oz+va[1]*bend;
+      pos.push(cx-ua[0]*hw,y,cz-ua[1]*hw,cx+ua[0]*hw,y,cz+ua[1]*hw);
+      cc.copy(base).lerp(tip,t*(0.85+b*0.07));col.push(cc.r,cc.g,cc.b,cc.r,cc.g,cc.b);
+    }
+    for(let j=0;j<SEG;j++){const a=o+j*2;idx.push(a,a+1,a+2,a+1,a+3,a+2)}
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+  g.setIndex(idx);g.computeVertexNormals();return g;
+}
+function seabedTex(){
+  const cv=document.createElement('canvas');cv.width=512;cv.height=320;const x=cv.getContext('2d');
+  const gr=x.createLinearGradient(0,0,512,320);gr.addColorStop(0,'#e3d09a');gr.addColorStop(1,'#cdb883');
+  x.fillStyle=gr;x.fillRect(0,0,512,320);
+  for(let i=0;i<9000;i++){x.fillStyle=Math.random()<0.5?'rgba(120,98,60,0.22)':'rgba(255,248,220,0.25)';x.fillRect(Math.random()*512,Math.random()*320,1+Math.random()*1.5,1+Math.random()*1.5)}
+  x.strokeStyle='rgba(120,98,60,0.12)';x.lineWidth=2;
+  for(let y=6;y<320;y+=14){x.beginPath();for(let xx=0;xx<=512;xx+=8)x.lineTo(xx,y+Math.sin(xx*0.05+y)*3);x.stroke()}
+  return new THREE.CanvasTexture(cv);
+}
+const ground=new THREE.Mesh(new THREE.SphereGeometry(PLANET_R,960,640),new THREE.MeshLambertMaterial({map:seabedTex()}));
+scene.add(ground);
+const oceanShell=new THREE.Mesh(
+  new THREE.SphereGeometry(OCEAN_R,96,64),
+  new THREE.MeshPhongMaterial({color:0x087fa7,specular:0x8bd8e8,shininess:48,transparent:true,opacity:0.72,depthWrite:false,side:THREE.DoubleSide})
+);
+oceanShell.renderOrder=3;scene.add(oceanShell);
+const atmosphere=new THREE.Mesh(
+  new THREE.SphereGeometry(ATMOSPHERE_R,96,64),
+  new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+    vertexShader:'varying vec3 vNormal;varying vec3 vViewDir;void main(){vec4 mvPosition=modelViewMatrix*vec4(position,1.0);vNormal=normalize(normalMatrix*normal);vViewDir=normalize(-mvPosition.xyz);gl_Position=projectionMatrix*mvPosition;}',
+    fragmentShader:'varying vec3 vNormal;varying vec3 vViewDir;void main(){float rim=pow(1.0-max(dot(normalize(vNormal),normalize(vViewDir)),0.0),2.2);gl_FragColor=vec4(0.22,0.52,1.0,rim*0.72);}'
+  })
+);
+atmosphere.renderOrder=4;scene.add(atmosphere);
+const starPos=new Float32Array(1200*3);
+for(let i=0;i<1200;i++){
+  const y=Math.random()*2-1,a=Math.random()*Math.PI*2,r=Math.sqrt(1-y*y)*5000,j=i*3;
+  starPos[j]=r*Math.cos(a);starPos[j+1]=y*5000;starPos[j+2]=r*Math.sin(a);
+}
+const starGeo=new THREE.BufferGeometry();starGeo.setAttribute('position',new THREE.BufferAttribute(starPos,3));
+const stars=new THREE.Points(starGeo,new THREE.PointsMaterial({color:0xe4efff,size:1.6,sizeAttenuation:false,transparent:true,opacity:0.85,depthWrite:false}));
+stars.frustumCulled=false;scene.add(stars);
+function worldPoint(x,y,r=PLANET_R){
+  const lon=x/W*Math.PI*2-Math.PI,lat=Math.PI/2-y/H*Math.PI,cl=Math.cos(lat);
+  return new THREE.Vector3(r*cl*Math.sin(lon),r*Math.sin(lat),r*cl*Math.cos(lon));
+}
+const frameUp=new THREE.Vector3(),frameEast=new THREE.Vector3(),frameSouth=new THREE.Vector3(),frameAhead=new THREE.Vector3(),frameSide=new THREE.Vector3(),frameMatrix=new THREE.Matrix4();
+function surfaceNormal(x,y,target){
+  const lon=x/W*Math.PI*2-Math.PI,lat=Math.PI/2-y/H*Math.PI,cl=Math.cos(lat);
+  return target.set(cl*Math.sin(lon),Math.sin(lat),cl*Math.cos(lon));
+}
+function wrapX(x){return((x%W)+W)%W}
+function normalizeCoords(x,y){
+  while(y<0||y>H){
+    if(y<0){y=-y;x+=W/2}
+    if(y>H){y=2*H-y;x+=W/2}
+  }
+  return{x:wrapX(x),y};
+}
+function surfaceDelta(x1,y1,x2,y2){
+  const lat1=Math.PI/2-y1/H*Math.PI,lat2=Math.PI/2-y2/H*Math.PI;
+  const lon1=x1/W*Math.PI*2,lon2=x2/W*Math.PI*2;
+  const dl=((lon2-lon1+Math.PI*3)%(Math.PI*2))-Math.PI;
+  const sd=Math.sin((lat2-lat1)/2),sl=Math.sin(dl/2);
+  const arc=2*Math.asin(Math.sqrt(clamp(sd*sd+Math.cos(lat1)*Math.cos(lat2)*sl*sl,0,1)));
+  if(arc<1e-8)return{x:0,y:0,d:0};
+  const bearing=Math.atan2(Math.sin(dl)*Math.cos(lat2),Math.cos(lat1)*Math.sin(lat2)-Math.sin(lat1)*Math.cos(lat2)*Math.cos(dl));
+  const d=arc*W/(Math.PI*2);
+  return{x:Math.sin(bearing)*d,y:-Math.cos(bearing)*d,d};
+}
+function moveOnGlobe(c,angle,distance){
+  const lat=Math.PI/2-c.y/H*Math.PI,cl=Math.max(Math.cos(lat),0.12);
+  const next=normalizeCoords(c.x+Math.cos(angle)*distance/cl,c.y+Math.sin(angle)*distance*2*H/W);
+  c.x=next.x;c.y=next.y;
+}
+function orientSurface(object,x,y,angle=0){
+  const lon=x/W*Math.PI*2-Math.PI,lat=Math.PI/2-y/H*Math.PI,cl=Math.cos(lat),sl=Math.sin(lat);
+  frameUp.set(cl*Math.sin(lon),sl,cl*Math.cos(lon));
+  frameEast.set(Math.cos(lon),0,-Math.sin(lon));
+  frameSouth.set(sl*Math.sin(lon),-cl,sl*Math.cos(lon));
+  frameAhead.copy(frameEast).multiplyScalar(Math.cos(angle)).addScaledVector(frameSouth,Math.sin(angle)).normalize();
+  frameSide.crossVectors(frameAhead,frameUp).normalize();
+  object.quaternion.setFromRotationMatrix(frameMatrix.makeBasis(frameAhead,frameUp,frameSide));
+}
+function setSurfacePosition(object,x,y,height=0){
+  const lon=x/W*Math.PI*2-Math.PI,lat=Math.PI/2-y/H*Math.PI,r=PLANET_R+height,cl=Math.cos(lat);
+  object.position.set(r*cl*Math.sin(lon),r*Math.sin(lat),r*cl*Math.cos(lon));
+}
+function offsetGlobe(x,y,dx,dy){
+  const lat=Math.PI/2-y/H*Math.PI,cl=Math.max(Math.cos(lat),0.12);
+  return normalizeCoords(x+dx/cl,y+dy*2*H/W);
+}
+function randomGlobeCoords(){
+  return{x:Math.random()*W,y:H*(0.5-Math.asin(Math.random()*2-1)/Math.PI)};
+}
+// floating plankton
+const plankN=500,plankPos=new Float32Array(plankN*3);
+for(let i=0;i<plankN;i++){
+  const y=H*(0.5-Math.asin(Math.random()*2-1)/Math.PI),x=Math.random()*W;
+  const p=worldPoint(x,y,PLANET_R+4+Math.random()*(OCEAN_DEPTH-8));
+  plankPos[i*3]=p.x;plankPos[i*3+1]=p.y;plankPos[i*3+2]=p.z;
+}
+const plankGeo=new THREE.BufferGeometry();plankGeo.setAttribute('position',new THREE.BufferAttribute(plankPos,3));
+const plankton=new THREE.Points(plankGeo,new THREE.PointsMaterial({color:0xe8fff8,size:2.2,transparent:true,opacity:0.55,depthWrite:false}));
+plankton.frustumCulled=false;scene.add(plankton);
+// seaweed sways in the current via a small vertex-shader offset
+const plantMat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+plantMat.onBeforeCompile=sh=>{
+  sh.uniforms.uTime=timeU;
+  sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nuniform float uTime;')
+    .replace('#include <begin_vertex>','#include <begin_vertex>\nfloat shH=max(position.y,0.0);\ntransformed.x+=sin(uTime*1.6+instanceMatrix[3].x*0.05+instanceMatrix[3].z*0.03)*shH*shH*0.02;\ntransformed.z+=cos(uTime*1.3+instanceMatrix[3].z*0.05)*shH*shH*0.015;');
+};
+const plantGeo=seaweedGeo();
+let plantMesh=new THREE.InstancedMesh(plantGeo,plantMat,2000),plantCap=2000;
+plantMesh.frustumCulled=false;scene.add(plantMesh);
+const EGGGEO=new THREE.SphereGeometry(1,10,8);
+const eggMesh=new THREE.InstancedMesh(EGGGEO,new THREE.MeshPhongMaterial({color:0xf3b36b,transparent:true,opacity:0.78,shininess:90,depthWrite:false}),1300);
+const eggDots=new THREE.InstancedMesh(EGGGEO,new THREE.MeshBasicMaterial({color:0x5a2a12}),1300);
+eggDots.frustumCulled=false;eggDots.renderOrder=1;eggMesh.renderOrder=2;scene.add(eggDots);
+eggMesh.frustumCulled=false;scene.add(eggMesh);
+const corpseMesh=new THREE.InstancedMesh(corpseGeo,fishMat,400);
+corpseMesh.frustumCulled=false;scene.add(corpseMesh);
+const dummy3=new THREE.Object3D();
+const ring=new THREE.Mesh(new THREE.RingGeometry(1.3,1.6,32),new THREE.MeshBasicMaterial({color:0xffffff,side:THREE.DoubleSide,depthTest:false}));
+const ringNormalAxis=new THREE.Vector3(0,0,1);
+ring.rotation.x=-Math.PI/2;ring.renderOrder=5;ring.visible=false;scene.add(ring);
+function applyTheme(){
+  const dark=new THREE.Color(css('--bg')).getHSL({}).l<0.4;
+  scene.background=new THREE.Color(0x020611);scene.fog=null;
+  ground.material.color.set(dark?0x7f9490:0xffffff);
+}
+applyTheme();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme);
+
+// orbit camera
+const cam={theta:0,pitchOffset:0,r:1350,t:new THREE.Vector3(0,PLANET_R,0)};
+const camOffset=new THREE.Vector3(),northTangent=new THREE.Vector3(),lowLookTarget=new THREE.Vector3(),followLookTarget=new THREE.Vector3(),spaceUp=new THREE.Vector3(0,0,1);
+const camNormal=new THREE.Vector3(),localNorth=new THREE.Vector3(),localEast=new THREE.Vector3(),localHeading=new THREE.Vector3(),moveForward=new THREE.Vector3(),moveRight=new THREE.Vector3(),moveDirection=new THREE.Vector3();
+const smoothstep=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
+function placeCam(){
+  cam.r=clamp(cam.r,MIN_CAMERA_R,MAX_CAMERA_R);
+  if(cam.r>ATMOSPHERE_R*2.7){
+    const d=((cam.theta+Math.PI)%(Math.PI*2)+Math.PI*2)%(Math.PI*2)-Math.PI;
+    cam.theta-=d*Math.min(1,0.08+(cam.r-ATMOSPHERE_R*2.7)/1800);
+    cam.pitchOffset*=0.9;
+  }
+  const levelBlend=1-smoothstep(PLANET_R+80,ATMOSPHERE_R*3,cam.r);
+  const phi=clamp(1.28*levelBlend+cam.pitchOffset,0,1.5);
+  camNormal.copy(cam.t).normalize();
+  localNorth.set(0,1,0).addScaledVector(camNormal,-camNormal.y);
+  if(localNorth.lengthSq()<1e-6)localNorth.set(0,0,1).addScaledVector(camNormal,-camNormal.z);
+  localNorth.normalize();localEast.crossVectors(localNorth,camNormal).normalize();
+  localHeading.copy(localNorth).multiplyScalar(Math.cos(cam.theta)).addScaledVector(localEast,Math.sin(cam.theta));
+  const height=cam.r-PLANET_R,horizon=Math.acos(clamp(PLANET_R/(PLANET_R+height),0,1))*0.82;
+  camera.position.copy(camNormal).multiplyScalar(PLANET_R+height).addScaledVector(localHeading,-height*Math.tan(phi));
+  followLookTarget.copy(camNormal).multiplyScalar(PLANET_R*Math.cos(horizon)).addScaledVector(localHeading,PLANET_R*Math.sin(horizon));
+  lowLookTarget.copy(cam.t).lerp(followLookTarget,levelBlend);
+  camera.up.copy(localHeading).lerp(camNormal,levelBlend);
+  camera.lookAt(lowLookTarget);
+}
+function resize(){
+  const w=wrap.clientWidth,h=Math.round(Math.min(w*0.62,innerHeight*0.7));
+  renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();
+}
+addEventListener('resize',resize);resize();
+
+// pointer: drag = orbit, tap = select
+const cvs=renderer.domElement;let down=null,moved=0;
+cvs.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY};moved=0;cvs.setPointerCapture(e.pointerId)});
+cvs.addEventListener('pointermove',e=>{
+  if(!down)return;
+  const dx=e.clientX-down.x,dy=e.clientY-down.y;moved+=Math.abs(dx)+Math.abs(dy);
+  cam.theta-=dx*0.008;cam.pitchOffset-=dy*0.006;down={x:e.clientX,y:e.clientY};
+});
+cvs.addEventListener('pointerup',e=>{if(down&&moved<6)pick(e);down=null});
+cvs.addEventListener('wheel',e=>{e.preventDefault();cam.r=clamp(cam.r*(1+e.deltaY*0.001),MIN_CAMERA_R,MAX_CAMERA_R)},{passive:false});
+$('zi').onclick=()=>cam.r=clamp(cam.r*0.8,MIN_CAMERA_R,MAX_CAMERA_R);$('zo').onclick=()=>cam.r=clamp(cam.r*1.25,MIN_CAMERA_R,MAX_CAMERA_R);
+
+// ---------- simulation ----------
+let cs,plants,eggs=[],corpses=[],hist,paused=false,simT=0,idc=0,sel=null,acc=0;
+const meshes=new Map();
+// fish geometry is built by the scene helpers above
+
+function mk(x,y,e,sp,sz,d,g,young){return{id:++idc,x:wrapX(x),y,a:Math.random()*6.28,e,speed:sp,size:young?sz*0.35:sz,maxSize:sz,idle:false,cd:0,life:2000+Math.random()*1000,diet:d,gen:g,age:0,meals:0,kids:0,brood:0,gest:-1,dead:false}}
+function addMesh(c){
+  const g=buildFish(c);
+  
+  
+  g.scale.setScalar(c.size*0.8);scene.add(g);meshes.set(c,g);
+}
+function reset(){
+  for(const [c,g] of meshes){scene.remove(g);g.userData.geos.forEach(x=>x.dispose())}
+  meshes.clear();cs=[];plants=[];eggs=[];corpses=[];hist=[];simT=0;sel=null;cam.t.set(0,PLANET_R,0);$('msg').textContent='';showInfo();
+  for(let i=0;i<40;i++){const p=randomGlobeCoords(),c=mk(p.x,p.y,60,0.7,5,0.1,0);c.age=Math.random()*700;cs.push(c)}
+  for(let i=0;i<120;i++){const p=randomGlobeCoords();plants.push({x:p.x,y:p.y,s:0.4+Math.random()*0.6})}
+}
+function nearest(c,list,vis,filter){
+  let best=null,bd=vis*vis;
+  for(const o of list){
+    if(o===c||o.dead||(filter&&!filter(o)))continue;
+    const v=surfaceDelta(c.x,c.y,o.x,o.y),d=v.d*v.d;
+    if(d<bd){bd=d;best=o}
+  }
+  return best;
+}
+// spatial grid so plant lookups stay fast however many plants exist
+const CELL=40,GW=Math.ceil(W/CELL),GH=Math.ceil(H/CELL);
+let grid=[];
+function buildGrid(){
+  grid=Array.from({length:GW*GH},()=>[]);
+  for(const p of plants)grid[Math.min(GW-1,Math.floor(p.x/CELL))+Math.min(GH-1,Math.floor(p.y/CELL))*GW].push(p);
+}
+function plantsNear(x,y,r){
+  const out=[],seen=new Set(),lat=Math.PI/2-y/H*Math.PI;
+  const xr=Math.min(W/2,r/Math.max(Math.cos(lat),0.08)),yr=r*2*H/W;
+  const centers=[{x,y}];
+  if(y<yr)centers.push({x:x+W/2,y:-y});
+  if(y>H-yr)centers.push({x:x+W/2,y:2*H-y});
+  for(const center of centers){
+    const y0=Math.max(0,Math.floor((center.y-yr)/CELL)),y1=Math.min(GH-1,Math.floor((center.y+yr)/CELL));
+    for(let gx0=Math.floor((center.x-xr)/CELL);gx0<=Math.floor((center.x+xr)/CELL);gx0++){
+      const gx=((gx0%GW)+GW)%GW;
+      for(let gy=y0;gy<=y1;gy++)for(const p of grid[gx+gy*GW])if(!seen.has(p)){seen.add(p);out.push(p)}
+    }
+  }
+  return out;
+}
+function nearestPlant(c,vis,filter){
+  let best=null,bd=vis*vis;
+  for(const p of plantsNear(c.x,c.y,vis)){
+    if(p.dead||(filter&&!filter(p)))continue;
+    const v=surfaceDelta(c.x,c.y,p.x,p.y),d=v.d*v.d;
+    if(d<bd){bd=d;best=p}
+  }
+  return best;
+}
+function step(dt){
+  const m=+$('mut').value;
+  simT+=dt;buildGrid();
+  // plants seed their neighbours; random spawns only when nearly extinct
+  const np=plants.length,fg=+$('food').value;
+  for(const q of plants)q.s=Math.min(1,q.s+0.0015*dt);
+  for(let i=0;i<np;i++)if(plants[i].s>0.5&&Math.random()<0.006*fg*dt){
+    const p=plants[i],an=Math.random()*6.28,d=8+Math.random()*300;
+    const n=offsetGlobe(p.x,p.y,Math.cos(an)*d,Math.sin(an)*d),nx=n.x,ny=n.y;
+    if(!plantsNear(nx,ny,8).some(o=>surfaceDelta(nx,ny,o.x,o.y).d<8))plants.push({x:nx,y:ny,s:0.15});
+  }
+  if(np<6&&Math.random()<0.03*dt){const p=randomGlobeCoords();plants.push({x:p.x,y:p.y,s:0.3})}
+  const born=[];
+  for(const c of cs){
+    if(c.dead)continue;
+    c.age+=dt;c.cd-=dt;
+    if(c.age>=c.life){c.dead=true;c.cause='old age';continue}
+    if(c.size<c.maxSize){
+      // hatchlings grow toward their genetic maximum size, which costs energy
+      const gr=Math.min(c.maxSize-c.size,c.maxSize*0.65/GROW*dt);
+      c.size=c.maxSize-c.size-gr<1e-6?c.maxSize:c.size+gr;c.e-=gr*2;
+    }
+    // well-fed creatures stop foraging and rest until energy drops again
+    const thc=70+c.size*7;
+    if(c.e>thc*0.80)c.idle=true;else if(c.e<thc*0.6)c.idle=false;
+    const idle=c.idle;
+    // starvation lowers the diet needed to eat meat; eggs and corpses need less than live prey
+    const hg=clamp(1-c.e/(0.3*thc),0,1),mt=Math.max(0,1-1.5*hg);
+    const tCh=0.5*mt,tKill=0.3*mt,tEgg=0.15*mt,tCor=0.1*mt;
+    const eff=c.diet+(1-c.diet)*0.3*hg;
+    let t=null;
+    if(c.diet>=tCh&&!idle){
+      t=nearest(c,cs,130,o=>o.size*1.15<c.size);
+      const te=nearest(c,eggs,130);
+      if(te&&(!t||surfaceDelta(c.x,c.y,te.x,te.y).d<surfaceDelta(c.x,c.y,t.x,t.y).d))t=te;
+    }
+    if(!idle&&c.diet>=tEgg){
+      const te2=nearest(c,eggs,130);
+      if(te2&&(!t||surfaceDelta(c.x,c.y,te2.x,te2.y).d<surfaceDelta(c.x,c.y,t.x,t.y).d))t=te2;
+    }
+    if(!idle&&c.diet>=tCor){
+      // omnivores and predators head for the nearest corpse with energy left
+      const tk=nearest(c,corpses,130,k=>k.energy>1);
+      if(tk&&(!t||surfaceDelta(c.x,c.y,tk.x,tk.y).d<surfaceDelta(c.x,c.y,t.x,t.y).d))t=tk;
+    }
+    if(!t&&!idle&&c.diet<0.95)t=nearestPlant(c,110,p=>p.s>=0.25);
+    if(t){const v=surfaceDelta(c.x,c.y,t.x,t.y);c.a=Math.atan2(v.y,v.x)}else c.a+=(Math.random()-0.5)*0.5*dt;
+    // low energy: energy-saving mode slows movement
+    const saver=0.1+0.9*clamp(c.e/(0.3*thc),0,1);
+    const spd=(idle?c.speed*0.25:c.speed)*saver;
+    moveOnGlobe(c,c.a,spd*dt);
+    c.e-=((0.03+0.006*c.size)*(idle?0.5:1)+0.025*spd*spd*spd*c.size/6)*dt;
+    if(!idle)for(const p of plantsNear(c.x,c.y,c.size*0.8+6.5)){
+      if(p.dead)continue;
+      const v=surfaceDelta(c.x,c.y,p.x,p.y),dx=v.x,dy=v.y;
+      const rr=c.size*0.8+2.6*(0.35+1.15*p.s)+2.5;
+      if(dx*dx+dy*dy<rr*rr){
+        // one bite at a time: smaller plants give less energy per bite
+        if(c.cd<=0&&c.diet<0.95){
+          const bite=Math.min(p.s,0.12);
+          c.e+=50*bite*p.s*(1-c.diet)**1.5;c.meals++;c.cd=8;p.s-=bite;
+          if(p.s<0.04)p.dead=true;
+        }
+        break;
+      }
+    }
+    if(!idle&&c.diet>=tKill)for(const o of cs){
+      if(o===c||o.dead||o.size*1.15>=c.size)continue;
+      const v=surfaceDelta(c.x,c.y,o.x,o.y),dx=v.x,dy=v.y;
+      if(dx*dx+dy*dy<(c.size+o.size)**2*0.85){o.dead=true;o.cause='predation';c.meals++;break}
+    }
+    if(!idle&&c.diet>=tEgg)for(const g of eggs){
+      if(g.dead)continue;
+      const v=surfaceDelta(c.x,c.y,g.x,g.y),dx=v.x,dy=v.y;
+      if(dx*dx+dy*dy<(c.size+3)**2){g.dead=true;c.e+=(20+g.cost*1.3)*eff;c.meals++;break}
+    }
+    if(!idle&&c.diet>=tCor&&c.cd<=0)for(const k of corpses){
+      // scavenge a corpse bite by bite; meat is energy-dense
+      if(k.dead||k.energy<=0)continue;
+      const v=surfaceDelta(c.x,c.y,k.x,k.y),dx=v.x,dy=v.y,rr=c.size*0.8+k.size*0.8+2;
+      if(dx*dx+dy*dy<rr*rr){
+        const take=Math.min(k.energy,25);
+        k.energy-=take;c.e+=take*eff;c.meals++;c.cd=8;
+        if(k.energy<=0.5)k.dead=true;
+        break;
+      }
+    }
+    if(c.e<=0){c.dead=true;c.cause='starvation'}
+    if(!c.dead){
+      const th=70+c.size*7,cost=35+c.size*3.5;
+      c.e=Math.min(c.e,th*1.5);
+      if(c.gest<0){
+        // above 50% energy, spend energy building an egg
+        if(c.size>=c.maxSize-0.01&&c.e>th*0.5&&c.brood<cost){
+          const tr=Math.min(0.8*dt,c.e-th*0.5,cost-c.brood);
+          c.e-=tr;c.brood+=tr;
+        }
+        if(c.brood>=cost-0.001)c.gest=0;
+      }else{
+        c.gest+=dt;
+        if(c.gest>=GEST&&eggs.length<250){
+          const j=()=>1+(Math.random()*2-1)*m;
+          eggs.push({x:c.x,y:c.y,t:0,cost:c.brood,speed:clamp(c.speed*j(),...R.speed),size:clamp(c.maxSize*j(),...R.size),diet:clamp(c.diet+(Math.random()*2-1)*m,0,1),gen:c.gen+1,u:Math.random()*100,dead:false});
+          c.brood=0;c.gest=-1;c.kids++;
+        }
+      }
+    }
+  }
+  for(const g of eggs){
+    if(g.dead)continue;
+    g.t+=dt;
+    if(g.t>=HATCH&&cs.length+born.length<350){
+      g.dead=true;
+      born.push(mk(g.x,g.y,g.cost,g.speed,g.size,g.diet,g.gen,true));
+    }
+  }
+  eggs=eggs.filter(g=>!g.dead);
+  plants=plants.filter(p=>!p.dead);
+  // the dead leave corpses holding the energy they had; starved creatures leave none
+  for(const c of cs)if(c.dead){
+    const en=Math.max(0,c.e)*CORPSE_MULT;c.corpseE=en;
+    if(corpses.length<390)corpses.push({x:c.x,y:c.y,size:c.size,a:c.a,energy:en,e0:en,t:0,dead:false});
+  }
+  for(const k of corpses){k.t+=dt;k.energy=Math.max(0,k.energy-k.e0*dt/ROT);if(k.t>=ROT)k.dead=true}
+  corpses=corpses.filter(k=>!k.dead);
+  cs=cs.filter(c=>!c.dead).concat(born);
+  collide();
+  if(simT>=30){simT-=30;if(cs.length)hist.push(avg());if(hist.length>260)hist.shift()}
+  if(!cs.length)$('msg').textContent='Extinct. Press Reset to try again.';
+}
+// creatures are solid: overlapping pairs are pushed apart, the lighter one moves more
+function collide(){
+  const n=cs.length;
+  for(let i=0;i<n;i++){
+    const a=cs[i];
+    for(let j=i+1;j<n;j++){
+      const b=cs[j],v=surfaceDelta(a.x,a.y,b.x,b.y),dx=v.x,dy=v.y,min=(a.size+b.size)*0.8;
+      if(Math.abs(dx)>min||Math.abs(dy)>min)continue;
+      const d2=dx*dx+dy*dy;if(d2>=min*min)continue;
+      let d=Math.sqrt(d2),nx,ny;
+      if(d<0.001){const t=Math.random()*6.28;nx=Math.cos(t);ny=Math.sin(t);d=0}else{nx=dx/d;ny=dy/d}
+      const over=min-d,ma=a.size*a.size,mb=b.size*b.size,tot=ma+mb;
+      const ao=offsetGlobe(a.x,a.y,-nx*over*mb/tot,-ny*over*mb/tot),bo=offsetGlobe(b.x,b.y,nx*over*ma/tot,ny*over*ma/tot);
+      a.x=ao.x;a.y=ao.y;b.x=bo.x;b.y=bo.y;
+    }
+  }
+  for(const c of cs){
+    // plants are solid: creatures are pushed out of them
+    const cr=c.size*0.8;
+    for(const p of plantsNear(c.x,c.y,cr+4.5)){
+      if(p.dead)continue;
+      const v=surfaceDelta(p.x,p.y,c.x,c.y),dx=v.x,dy=v.y,min=cr+2.6*(0.35+1.15*p.s);
+      if(Math.abs(dx)>min||Math.abs(dy)>min)continue;
+      const d2=dx*dx+dy*dy;if(d2>=min*min)continue;
+      const d=Math.sqrt(d2)||0.001,ov=min-d;
+      const next=offsetGlobe(c.x,c.y,dx/d*ov,dy/d*ov);c.x=next.x;c.y=next.y;
+    }
+  }
+}
+function avg(){
+  const n=cs.length||1;let s=0,z=0,d=0,g=0;
+  for(const c of cs){s+=c.speed;z+=c.maxSize;d+=c.diet;g=Math.max(g,c.gen)}
+  return{s:s/n,z:z/n,d:d/n,g,n:cs.length};
+}
+
+// ---------- selection and info panel ----------
+const v3=new THREE.Vector3();
+function pick(e){
+  const r=cvs.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;
+  let best=null,bd=1e9;
+  for(const c of cs){
+    v3.copy(worldPoint(c.x,c.y,PLANET_R+fishY(c))).project(camera);
+    if(v3.z>1)continue;
+    const sx=(v3.x+1)/2*r.width,sy=(1-v3.y)/2*r.height,d=Math.hypot(sx-px,sy-py);
+    if(d<bd){bd=d;best=c}
+  }
+  sel=bd<30?best:null;showInfo();
+}
+const dietName=d=>d<0.25?'Herbivore':d<0.6?'Omnivore':'Carnivore';
+const row=(l,v,f)=>`<div class="row">${l}<span>${v}</span></div>${f==null?'':`<div class="bar"><i style="width:${clamp(f,0,1)*100}%"></i></div>`}`;
+function showInfo(){
+  const el=$('info');
+  if(!sel){el.hidden=true;ring.visible=false;return}
+  el.hidden=false;
+  if(sel.dead){el.innerHTML=`<h2>Creature #${sel.id}</h2><div class="row">This creature died of ${sel.cause||'unknown causes'} after ${sel.age.toFixed(0)} ticks, having laid ${sel.kids} eggs. Its corpse held ${Math.round(sel.corpseE||0)} energy.</div>`;ring.visible=false;return}
+  const th=70+sel.size*7;
+  el.innerHTML=`<h2>Creature #${sel.id} · ${dietName(sel.diet)}</h2>`+
+    row('Speed',sel.speed.toFixed(2),(sel.speed-R.speed[0])/(R.speed[1]-R.speed[0]))+
+    row('Size',`${sel.size.toFixed(1)} / ${sel.maxSize.toFixed(1)}`,(sel.maxSize-R.size[0])/(R.size[1]-R.size[0]))+
+    row('Diet',sel.diet.toFixed(2),sel.diet)+
+    row('Energy',`${sel.e.toFixed(0)} / ${th.toFixed(0)}`,sel.e/th)+
+    row('State',sel.idle?'Resting (full)':sel.e<0.3*(70+sel.size*7)?'Energy saving':sel.size<sel.maxSize-0.01?'Growing':'Foraging')+row('Egg',sel.gest>=0?`Gestating ${Math.round(Math.min(sel.gest/GEST,1)*100)}%`:sel.brood>0?`Forming ${Math.round(sel.brood/(35+sel.size*3.5)*100)}%`:'None',sel.gest>=0?Math.min(sel.gest/GEST,1):sel.brood/(35+sel.size*3.5))+row('Generation',sel.gen)+row('Age',`${sel.age.toFixed(0)} / ${sel.life.toFixed(0)}`,sel.age/sel.life)+row('Meals',sel.meals)+row('Eggs laid',sel.kids);
+}
+
+// ---------- render loop ----------
+const dummy=new THREE.Object3D(),dummy2=new THREE.Object3D();
+const hc=$('h'),hx=hc.getContext('2d');
+let frame=0,lastT=performance.now();
+const keys={};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
+function render(){
+  const sp=+$('spd').value,tt=performance.now()/1000;timeU.value=tt;
+  if(!paused){
+    let n=Math.floor(sp),rem=sp-n;
+    while(n-->0)step(1);
+    if(rem>0)step(rem);
+  }
+  // sync meshes
+  for(const [c,g] of meshes)if(c.dead){scene.remove(g);g.userData.geos.forEach(x=>x.dispose());meshes.delete(c)}
+  for(const c of cs){
+    if(!meshes.has(c))addMesh(c);
+    const g=meshes.get(c);
+    const rr=c.size*0.8,sw=Math.sin(tt*(3+c.speed*5)+c.id);
+    setSurfacePosition(g,c.x,c.y,fishY(c)+Math.sin(tt*1.3+c.id)*0.8);
+    orientSurface(g,c.x,c.y,c.a);g.scale.setScalar(rr);
+    g.userData.tail.rotation.y=sw*(c.idle?0.15:0.55);
+  }
+  if(plants.length>plantCap){
+    // plant count is unbounded, so grow the instance buffer when needed
+    scene.remove(plantMesh);plantMesh.dispose();
+    plantCap=Math.max(plantCap*2,plants.length);
+    plantMesh=new THREE.InstancedMesh(plantGeo,plantMat,plantCap);plantMesh.frustumCulled=false;scene.add(plantMesh);
+  }
+  plantMesh.count=plants.length;
+  plants.forEach((p,i)=>{
+    const k=0.35+1.15*p.s;
+    setSurfacePosition(dummy,p.x,p.y);orientSurface(dummy,p.x,p.y);
+    dummy.rotateY((p.x*7.3+p.y*3.1)%6.28);dummy.scale.setScalar(k);dummy.updateMatrix();plantMesh.setMatrixAt(i,dummy.matrix);
+  });
+  plantMesh.instanceMatrix.needsUpdate=true;
+  eggMesh.count=eggs.length*EC;eggDots.count=eggs.length*EC;
+  eggs.forEach((g,i)=>{
+    // each egg is a small translucent cluster; the dark embryo spot grows as hatching nears
+    const r=1.1+g.cost*0.009,prog=g.t/HATCH;
+    for(let k=0;k<EC;k++){
+      const an=g.u*7+k*1.256+Math.sin(g.u*3+k)*0.4,dist=k?r*(1.15+0.5*((Math.sin(g.u*13+k*5)+1)/2)):0;
+      const ep=offsetGlobe(g.x,g.y,Math.cos(an)*dist,Math.sin(an)*dist),j=i*EC+k;
+      setSurfacePosition(dummy2,ep.x,ep.y,r*0.95);dummy2.scale.setScalar(r);dummy2.updateMatrix();eggMesh.setMatrixAt(j,dummy2.matrix);
+      const dp=offsetGlobe(ep.x,ep.y,r*0.12,r*0.12);
+      setSurfacePosition(dummy2,dp.x,dp.y,r);dummy2.scale.setScalar(r*(0.18+0.42*prog));dummy2.updateMatrix();eggDots.setMatrixAt(j,dummy2.matrix);
+    }
+  });
+  eggMesh.instanceMatrix.needsUpdate=true;eggDots.instanceMatrix.needsUpdate=true;
+  corpseMesh.count=corpses.length;
+  corpses.forEach((k,i)=>{
+    const r=k.size*0.8*(1-0.4*k.t/ROT);
+    setSurfacePosition(dummy3,k.x,k.y,r*0.45);orientSurface(dummy3,k.x,k.y,k.a||0);
+    dummy3.scale.setScalar(r);dummy3.updateMatrix();corpseMesh.setMatrixAt(i,dummy3.matrix);
+  });
+  corpseMesh.instanceMatrix.needsUpdate=true;
+  if(sel&&!sel.dead){
+    ring.visible=true;setSurfacePosition(ring,sel.x,sel.y,1.5);
+    ring.quaternion.setFromUnitVectors(ringNormalAxis,surfaceNormal(sel.x,sel.y,frameUp));
+    ring.scale.setScalar(sel.size*0.8*1.4+4);
+    if($('follow').checked)cam.t.lerp(worldPoint(sel.x,sel.y),0.08);
+    if(frame%4===0)showInfo();
+  }else if(sel){showInfo();sel=sel}
+  // WASD moves the view over the globe, Q/E turns its local heading
+  const now=performance.now(),dtc=Math.min((now-lastT)/1000,0.05);lastT=now;
+  const mx=(keys.d?1:0)-(keys.a?1:0),mz=(keys.w?1:0)-(keys.s?1:0);
+  if(mx||mz){
+    $('follow').checked=false;
+    moveForward.copy(localHeading).normalize();
+    moveRight.crossVectors(moveForward,camNormal).normalize();
+    moveDirection.copy(moveForward).multiplyScalar(mz).addScaledVector(moveRight,mx);
+    if(moveDirection.lengthSq()>0){
+      moveDirection.normalize();
+      const step=Math.max(60,cam.r*0.45)*dtc/PLANET_R;
+      cam.t.copy(camNormal).multiplyScalar(Math.cos(step)).addScaledVector(moveDirection,Math.sin(step)).multiplyScalar(PLANET_R);
+    }
+  }
+  cam.theta+=((keys.q?1:0)-(keys.e?1:0))*1.5*dtc;
+  placeCam();renderer.render(scene,camera);
+  if(frame++%6===0)stats();
+  requestAnimationFrame(render);
+}
+function stats(){
+  const a=avg();
+  $('sP').textContent=a.n;$('sS').textContent=a.s.toFixed(2);$('sZ').textContent=a.z.toFixed(1);
+  $('sD').textContent=a.d.toFixed(2);$('sG').textContent=a.g;$('sE').textContent=eggs.length;$('sPl').textContent=plants.length;
+  hx.clearRect(0,0,800,140);hx.strokeStyle=css('--line');hx.strokeRect(0,0,800,140);
+  const defs=[['s','#3b82c4',v=>(v-R.speed[0])/(R.speed[1]-R.speed[0])],['z','#b98a2e',v=>(v-R.size[0])/(R.size[1]-R.size[0])],['d','#d0453a',v=>v]];
+  for(const [k,col,f] of defs){
+    hx.strokeStyle=col;hx.lineWidth=2;hx.beginPath();
+    hist.forEach((h,i)=>{const x=i/260*800,y=136-f(h[k])*130;i?hx.lineTo(x,y):hx.moveTo(x,y)});
+    hx.stroke();
+  }
+}
+$('spd').oninput=()=>$('spv').textContent=(+$('spd').value).toFixed(2)+'×';
+$('pause').onclick=e=>{paused=!paused;e.target.textContent=paused?'Resume':'Pause'};
+$('reset').onclick=reset;
+reset();render();
+</script>
+</body>
+</html>

@@ -1,0 +1,117 @@
+/* Global design tokens: these variables make light/dark themes and both
+   Three.js-adjacent panels use a consistent palette. */
+:root{--bg:#f3f6f2;--panel:#e4ebe3;--ink:#1d2a22;--mute:#5c6d62;--sky:#cfe3e0;--ground:#a9c9b5;--plant:#4f8a4a;--line:#9db3a6;--btn:#1d2a22;--btnink:#f3f6f2;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101a15;--panel:#18261e;--ink:#e3eee6;--mute:#8da396;--sky:#0a1514;--ground:#17352c;--plant:#6fbf68;--line:#3b5546;--btn:#e3eee6;--btnink:#101a15;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#101a15;--panel:#18261e;--ink:#e3eee6;--mute:#8da396;--sky:#0a1514;--ground:#17352c;--plant:#6fbf68;--line:#3b5546;--btn:#e3eee6;--btnink:#101a15;color-scheme:dark}
+/* Box sizing and body layout apply to every element below. */
+html{height:100%;overflow:hidden;scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--ink);font-family:"Trebuchet MS",Verdana,sans-serif;line-height:1.4}
+main{max-width:900px;margin:0 auto;padding:16px}
+main.game-shell{width:100%;height:100vh;height:100dvh;max-width:none;margin:0;padding:0}
+h1{font-size:1.4rem;margin:0 0 4px}
+p{margin:0 0 12px;color:var(--mute);font-size:.9rem;max-width:70ch}
+/* The fixed wrapper keeps the scene viewport-sized and positions its overlays. */
+#wrap{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;overflow:hidden;background:var(--sky)}
+#wrap>canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+#wrap:fullscreen{width:100vw;height:100vh;height:100dvh;border-radius:0}
+#wrap:fullscreen>canvas{width:100%;height:100%}
+#info{position:absolute;z-index:4;top:12px;left:12px;width:min(280px,calc(100vw - 24px));overflow:visible;background:var(--panel);color:var(--ink);border-radius:8px;padding:8px 10px;font-size:.78rem;opacity:.96}
+#info h2{font-size:.9rem;margin:0 0 6px}
+.follow-control{margin-top:8px}
+.game-info{margin:14px 0}
+.game-info summary{display:inline-block;background:var(--btn);color:var(--btnink);border-radius:8px;padding:8px 14px;font-size:.85rem;cursor:pointer}
+.game-info summary:focus-visible{outline:2px solid var(--plant);outline-offset:2px}
+.game-info[open]{background:var(--panel);border-radius:8px;padding:8px 12px}
+.game-info p{max-width:none;margin:10px 0 0}
+#game-nav{position:absolute;z-index:6;top:12px;right:12px;display:flex;gap:6px;padding:6px;background:rgba(16,26,21,.78);border:1px solid var(--line);border-radius:12px;backdrop-filter:blur(8px)}
+#game-nav button{display:flex;align-items:center;gap:7px;padding:8px 10px;background:transparent;color:var(--ink);border:1px solid transparent;font-size:.82rem}
+#game-nav button:hover,#game-nav button[aria-expanded="true"]{background:var(--panel);border-color:var(--line)}
+#game-nav svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#game-panel{position:absolute;z-index:5;top:70px;right:12px;bottom:12px;display:flex;flex-direction:column;width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 82px);overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.28);opacity:.97}
+#game-panel[hidden]{display:none}
+#game-panel-header{display:flex;flex:none;align-items:center;justify-content:space-between;gap:12px;padding:9px 12px;border-bottom:1px solid var(--line)}
+#game-panel-header h2{margin:0;font-size:1rem}
+#game-panel-header button{padding:2px 9px;font-size:1.3rem;line-height:1.2}
+.panel-content{flex:1;min-width:0;min-height:0;overflow:auto;padding:12px}
+.panel-content[hidden]{display:none}
+.panel-content>h2{font-size:1rem;margin:0 0 8px}
+#settingsPanel .ctl{margin:8px 0 14px}
+#settingsPanel .ctl label:not(.chk){flex:1 1 145px}
+#settingsPanel input[type="range"]{width:100%}
+#settingsPanel input[type="number"]{box-sizing:border-box;width:100%}
+#fullscreen{margin:2px 0 4px}
+.row{margin:4px 0}.row span{float:right;font-weight:bold}
+.row .row-tooltip{float:none;position:relative;color:var(--plant);text-decoration:underline dotted;text-underline-offset:2px;cursor:help}
+.row-tooltip:focus-visible{outline:2px solid var(--plant);outline-offset:2px}
+.row-tooltip::after{content:attr(data-tooltip);white-space:pre-line;visibility:hidden;position:absolute;z-index:5;left:0;top:calc(100% + 4px);width:max-content;max-width:min(280px,75vw);padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font-size:.75rem;font-weight:normal;text-decoration:none;box-shadow:0 3px 10px rgba(0,0,0,.25);pointer-events:none}
+.row-tooltip:hover::after,.row-tooltip:focus::after,.row-tooltip[data-tooltip-open]::after{visibility:visible}
+.bar{height:5px;background:var(--line);border-radius:3px;clear:both;overflow:hidden}.bar i{display:block;height:100%;background:var(--plant)}
+.ctl{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin:12px 0}
+button{background:var(--btn);color:var(--btnink);border:0;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--plant);outline-offset:2px}
+label{font-size:.85rem;color:var(--mute);display:flex;flex-direction:column;gap:2px}
+label.chk{flex-direction:row;align-items:center;gap:6px}
+/* Controls use wrapping flex layout so narrow screens can stack labels. */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-top:12px}
+.stat{background:var(--panel);border-radius:8px;padding:8px 10px;font-size:.8rem;color:var(--mute)}
+.stat b{display:block;font-size:1.15rem;color:var(--ink)}
+#h{width:100%;height:180px;display:block;border-radius:8px;background:var(--panel)}
+#msg{position:absolute;z-index:7;bottom:12px;left:12px;max-width:min(420px,calc(100vw - 24px));color:#c0432f;font-weight:bold;pointer-events:none}
+.legend{font-size:.8rem;color:var(--mute);margin:6px 0 0}
+/* Species table overflow is horizontal on narrow screens rather than
+   shrinking the many genetic columns beyond readability. */
+.species{margin-top:16px}
+.species h2{font-size:1rem;margin:0 0 8px}
+.species-table-wrap{overflow:hidden;background:var(--panel);border-radius:8px}
+.species-table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:.7rem}
+.species-table th,.species-table td{padding:5px 3px;border-bottom:1px solid var(--line);text-align:center;white-space:normal;overflow-wrap:anywhere;line-height:1.2}
+.species-table th:first-child,.species-table td:first-child{width:19%;text-align:left}
+.species-select{width:100%;padding:0;background:transparent;color:var(--plant);border-radius:0;text-align:left;text-decoration:underline;font-size:inherit;line-height:inherit;overflow-wrap:anywhere}
+.species-select:hover{background:transparent;color:var(--ink)}
+.species-table tbody tr:last-child td{border-bottom:0}
+.species-details{margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.species-details[hidden]{display:none}
+.species-details h3{margin:0;font-size:1rem}
+.species-details h4{margin:8px 0 5px;font-size:.85rem}
+.species-detail-population{margin:2px 0 8px;font-size:.78rem}
+.species-detail-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(150px,.8fr);gap:10px;align-items:start}
+.species-holotype-traits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;margin:0;font-size:.76rem}
+.species-holotype-traits div{min-width:0}
+.species-holotype-traits dt{color:var(--mute)}
+.species-holotype-traits dd{margin:0;font-weight:bold;overflow-wrap:anywhere}
+.species-holotype-figure{min-width:0;margin:0}
+.species-holotype-figure figcaption{margin:8px 0 5px;font-size:.85rem;font-weight:bold}
+#species-holotype-model{position:relative;height:150px;overflow:hidden;border-radius:8px;background:var(--sky)}
+#species-holotype-model canvas{position:absolute;inset:0;display:block;width:100%;height:100%}
+.species-scale-ruler{position:absolute;z-index:1;bottom:7px;left:50%;display:flex;flex-direction:column;align-items:center;gap:1px;transform:translateX(-50%);color:#fff;font-size:.72rem;font-weight:bold;text-shadow:0 1px 3px #000;pointer-events:none}
+.species-scale-ruler-line{position:relative;width:100%;height:8px;border-bottom:2px solid currentColor}
+.species-scale-ruler-line::before,.species-scale-ruler-line::after{position:absolute;bottom:-2px;width:2px;height:7px;background:currentColor;content:""}
+.species-scale-ruler-line::before{left:0}
+.species-scale-ruler-line::after{right:0}
+.species-ancestry{margin:0;padding-left:22px;font-size:.8rem}
+.species-ancestry li+li{margin-top:2px}
+.history{margin-top:16px}
+.history h2{font-size:1rem;margin:0 0 8px}
+.history-controls{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-start;margin:8px 0}
+.history-controls select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px}
+.history-metrics{display:flex;flex-wrap:wrap;gap:5px 14px;min-width:0;border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+.history-metrics legend{font-size:.8rem;color:var(--mute);padding:0 4px}
+.history-metrics label{flex-direction:row;align-items:center;gap:4px;white-space:nowrap}
+@media(max-width:640px){
+  #info{top:10px;left:10px;width:min(250px,calc(100vw - 20px));font-size:.72rem}
+  #game-nav{top:auto;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));left:8px;justify-content:center;gap:2px;padding:4px}
+  #game-nav button{gap:4px;padding:7px 8px;font-size:.73rem}
+  #game-nav svg{width:19px;height:19px}
+  #game-panel{top:auto;right:8px;bottom:calc(62px + env(safe-area-inset-bottom,0px));left:8px;width:auto;height:48vh;max-height:48vh}
+  .species-detail-grid{grid-template-columns:minmax(0,1fr)}
+  .species-table{font-size:.64rem}
+  .species-table th,.species-table td{padding:4px 2px}
+  #msg{bottom:calc(68px + env(safe-area-inset-bottom,0px));left:10px}
+}
+@media(max-width:360px){
+  #game-nav span{display:none}
+  #game-nav button{padding:7px 10px}
+}
+

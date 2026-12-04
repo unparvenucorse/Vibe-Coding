@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cambrian shallows</title>
+<link rel="stylesheet" href="Cambrian-shallows.css">
+</head>
+<body>
+<main class="game-shell">
+<div id="wrap">
+<div id="info" hidden></div>
+<div id="msg" role="status" aria-live="polite"></div>
+<nav id="game-nav" aria-label="Game panels">
+<button type="button" data-panel="statistics" aria-label="Open Statistics panel" aria-controls="statisticsPanel" aria-expanded="false">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11h4v9M10 20V4h4v16M16 20v-8h4v8M3 20h18"/></svg><span>Statistics</span>
+</button>
+<button type="button" data-panel="species" aria-label="Open Species panel" aria-controls="speciesPanel" aria-expanded="false">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3c10 4 0 14 10 18M17 3C7 7 17 17 7 21M8 6h8M7 10h10M7 14h10M8 18h8"/></svg><span>Species</span>
+</button>
+<button type="button" data-panel="history" aria-label="Open History panel" aria-controls="historyPanel" aria-expanded="false">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4c0-1.1.9-2 2-2h11v18H7a2 2 0 0 1-2-2zM5 5h11M5 18c0-1.1.9-2 2-2h11M9 8h6M9 11h4M4 4c-1.3 0-2 1-2 2v12c0 1.7 1.2 3 3 3"/><path d="m15 13 6-7 1 1-6 7-2 1zM14 15l1-2"/></svg><span>History</span>
+</button>
+<button type="button" data-panel="settings" aria-label="Open Settings panel" aria-controls="settingsPanel" aria-expanded="false">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"/><path d="m19.4 13.5 1.1.9-1.2 2.1-1.4-.5a7.8 7.8 0 0 1-1.6.9l-.2 1.5h-2.4l-.3-1.5a7.8 7.8 0 0 1-1.6-.9l-1.4.5-1.2-2.1 1.1-.9a7.6 7.6 0 0 1 0-1.8l-1.1-.9 1.2-2.1 1.4.5a7.8 7.8 0 0 1 1.6-.9l.3-1.5h2.4l.2 1.5a7.8 7.8 0 0 1 1.6.9l1.4-.5 1.2 2.1-1.1.9a7.6 7.6 0 0 1 0 1.8z" transform="translate(-1 -1)"/></svg><span>Settings</span>
+</button>
+</nav>
+<aside id="game-panel" hidden aria-labelledby="game-panel-title">
+<header id="game-panel-header"><h2 id="game-panel-title"></h2><button id="close-game-panel" type="button" aria-label="Close panel">×</button></header>
+<section id="statisticsPanel" class="panel-content" hidden aria-labelledby="statisticsTitle">
+<h2 id="statisticsTitle">Population and averages</h2>
+<div class="stats">
+<div class="stat">Population<b id="sP">0</b></div>
+<div class="stat">Avg speed (m/year)<b id="sS">0</b></div>
+<div class="stat">Avg adult mass (kg)<b id="sZ">0</b></div>
+<div class="stat">Avg diet (0 plants, 1 meat)<b id="sD">0</b></div>
+<div class="stat">Avg vision (m)<b id="sV">0</b></div>
+<div class="stat">Avg agility<b id="sAg">0</b></div>
+<div class="stat">Avg birth mass (% adult)<b id="sB">0%</b></div>
+<div class="stat">Avg number of eggs<b id="sEggs">1</b></div>
+<div class="stat">Avg gestation (years)<b id="sGestation">1000</b></div>
+<div class="stat">Generations (max)<b id="sG">0</b></div>
+<div class="stat">Egg clusters<b id="sE">0</b></div>
+<div class="stat">Plants &amp; plankton<b id="sPl">0</b></div>
+</div>
+</section>
+<section id="speciesPanel" class="panel-content" hidden aria-labelledby="speciesTitle">
+<h2 id="speciesTitle">Most populous species</h2>
+<div class="species-table-wrap"><table class="species-table">
+<thead><tr><th>Species</th><th>Population</th><th>Speed (m/year)</th><th>Max mass (kg)</th><th>Diet</th><th>Vision (m)</th><th>Agility</th><th>Birth mass (% adult)</th><th>Average eggs</th><th>Gestation (years)</th></tr></thead>
+<tbody id="speciesRows"><tr><td colspan="10">Waiting for population data…</td></tr></tbody>
+</table></div>
+<p class="legend">Averages describe living members; species identity is measured against each species' fixed holotype, and new species record their parent.</p>
+<section id="speciesDetails" class="species-details" hidden aria-labelledby="speciesDetailName">
+<h3 id="speciesDetailName"></h3>
+<p id="speciesDetailPopulation" class="species-detail-population"></p>
+<div class="species-detail-grid">
+<section aria-labelledby="speciesHolotypeTitle">
+<h4 id="speciesHolotypeTitle">Holotype: original genetic parameters</h4>
+<dl id="speciesHolotype" class="species-holotype-traits"></dl>
+</section>
+<figure class="species-holotype-figure">
+<figcaption>Holotype model</figcaption>
+<div id="species-holotype-model">
+<div id="species-scale-ruler" class="species-scale-ruler" role="img" aria-label="Scale ruler">
+<span class="species-scale-ruler-line"></span><span id="species-scale-label">Scale</span>
+</div>
+</div>
+</figure>
+</div>
+<section aria-labelledby="speciesAncestryTitle">
+<h4 id="speciesAncestryTitle">Ancestor species (most recent first)</h4>
+<ol id="speciesAncestry" class="species-ancestry"></ol>
+</section>
+</section>
+</section>
+<section id="historyPanel" class="panel-content" hidden aria-labelledby="historyTitle">
+<h2 id="historyTitle">History</h2>
+<div class="history-controls">
+<label>Time horizon
+<select id="historyHorizon">
+<option value="1000">1,000 years</option>
+<option value="10000">10,000 years</option>
+<option value="100000">100,000 years</option>
+<option value="1000000" selected>1 million years</option>
+</select></label>
+<fieldset class="history-metrics">
+<legend>Show parameters (energy lines share a scale; genetic parameters scale independently)</legend>
+<label><input type="checkbox" name="historyMetric" value="animalEnergyKcal" checked> Animal energy (kcal)</label>
+<label><input type="checkbox" name="historyMetric" value="plantEnergyKcal" checked> Plant energy (kcal)</label>
+<label><input type="checkbox" name="historyMetric" value="otherEnergyKcal" checked> Other energy (kcal)</label>
+<label><input type="checkbox" name="historyMetric" value="speed"> Speed (m/year)</label>
+<label><input type="checkbox" name="historyMetric" value="maxMassKg"> Adult mass (kg)</label>
+<label><input type="checkbox" name="historyMetric" value="diet"> Diet</label>
+<label><input type="checkbox" name="historyMetric" value="vision"> Vision (m)</label>
+<label><input type="checkbox" name="historyMetric" value="agility"> Agility</label>
+<label><input type="checkbox" name="historyMetric" value="birthMassFraction"> Birth mass (%)</label>
+<label><input type="checkbox" name="historyMetric" value="averageEggs"> Average eggs</label>
+<label><input type="checkbox" name="historyMetric" value="gestationYears"> Gestation (years)</label>
+</fieldset>
+</div>
+<p id="historyEnergyReadout" class="legend" aria-live="polite"></p>
+<p class="legend">Energy groups: animals plus unlaid egg investment and zooplankton; seaweed and phytoplankton; laid eggs and corpses.</p>
+<canvas id="h" width="800" height="140"></canvas>
+</section>
+<section id="settingsPanel" class="panel-content" hidden aria-labelledby="settingsTitle">
+<h2 id="settingsTitle">Simulation settings</h2>
+<div class="ctl">
+<button id="pause" type="button">Pause</button>
+<button id="reset" type="button">Reset</button>
+<button id="zi" type="button">Zoom in</button>
+<button id="zo" type="button">Zoom out</button>
+</div>
+<div class="ctl">
+<label>Simulation speed <span id="spv">1.00 years/frame</span><input id="spd" type="range" min="0.02" max="25" step="0.02"></label>
+<label>Mutation magnitude <input id="mut" type="range" min="0.005" max="0.15" step="0.005"></label>
+<label>Group mass threshold <span id="groupMassValue">1 kg</span><input id="groupMass" type="number" min="0" step="any" required></label>
+<label>Plant growth <input id="food" type="range" min="0.05" max="1" step="0.05"></label>
+<label>World size <span id="wsv">50%</span><input id="world" type="range" min="10" max="100" step="10"></label>
+<label>Rockiness <span id="rockinessValue">50%</span><input id="rockiness" type="range" min="0" max="100" step="5"></label>
+<label>Seafloor flatness <span id="flatnessValue">50%</span><input id="flatness" type="range" min="0" max="100" step="5"></label>
+</div>
+<p class="legend">Group mass threshold applies immediately; oversized groups split during the next update. World size, rockiness, and seafloor flatness take effect when you reset. Higher flatness makes the seabed smoother.</p>
+<button id="fullscreen" type="button" aria-label="Enter fullscreen mode" aria-pressed="false">Fullscreen</button>
+<details class="game-info">
+<summary>Game information</summary>
+<p>Primitive fish eat and lay egg clusters once they are well fed. Each group lays one cluster with a Poisson-sampled offspring count based on its members' inherited average number of eggs (a mutable exponential trait with minimum/default 1, maximum 100, and no upkeep cost). Egg energy limits how many hatchlings survive, and predators can eat its energy bite by bite. Each hatchling's speed, mass, diet, vision, agility, birth mass, and average number of eggs can mutate. Hatchlings from one cluster form groups up to the configured mass threshold; oversized groups split as they grow, and each group lays one cluster. Every group member appears as an individual fish, sized by its own mass and schooling through separation, alignment, and cohesion. Predators can remove one or several members from a group in a bite. Lower birth-mass fraction reduces egg energy and gestation time, but hatchlings take longer to grow. Related genetic profiles are grouped into named species, with new species appearing as lineages diverge. Eggs and corpses start at their current altitude and slowly sink toward the seabed. Green fish graze on seaweed, red toothy ones hunt smaller fish, and seaweed spreads by seeding its neighbours and grows on rocks. Large, diffuse phytoplankton and zooplankton clouds drift throughout the water column, most densely near the surface; zooplankton eat nearby phytoplankton, slowly lose mass without food, and split when full. Animals hold food targets for about 30 years and weigh vertical travel, including the return to the seabed, when choosing between them. Smaller animals get a body-size turning bonus. Well-fed animals rest instead of eating and maintain their current altitude; hatchlings start at their inherited mass fraction and grow. Fish can pitch to any angle, from straight ahead to straight up or down, and navigate around large rocks and seamounts. Animals that spot a predator targeting them flee after a brief warning, with occasional evasive turns. Plants grow back using sunlight, the simulation's external energy input, and are eaten bite by bite; animals die of old age. Plants and animals have no population cap; movement and agility costs scale with mass, and hungry animals slow down to save energy. Dead animals leave corpses holding whatever energy they had left, which omnivores and predators can scavenge, and meat is far richer than plants. Starvation lowers the diet a fish needs before it will eat meat, with eggs and corpses needing less than live prey, so even grazers will scavenge when desperate. Parents never eat their own descendants. World size is adjustable in Settings and takes effect when you reset; the ocean surface is 100 meters high. Vision reaches in a 270° cone and costs energy to maintain. One simulation update represents one year; distances are meters, masses are kilograms, and stored energy is kilocalories (kcal). Click any animal, egg cluster, corpse, seaweed, phytoplankton, or zooplankton cloud to inspect it. Drag to orbit, scroll or use the buttons to zoom, WASD to move the camera and Q/E to turn it.</p>
+<p>Gestation base duration is a deterministic inherited genetic trait that mutates between generations: 1,000 years by default, with exponential mutation from 100 to 10,000 years. Actual gestation duration also scales with birth-mass fraction.</p>
+<p>Displayed altitude uses sea level as 0 m; values below sea level are negative. Hover over the altitude label for meters above ground level.</p>
+</details>
+</section>
+</aside>
+</div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="Cambrian-shallows-core.js"></script>
+<script src="Cambrian-shallows-renderer.js"></script>
+<script src="Cambrian-shallows-simulation.js"></script>
+<script src="Cambrian-shallows-app.js"></script>
+</body>
+</html>
+
