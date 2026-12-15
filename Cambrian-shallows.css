@@ -15,9 +15,15 @@ p{margin:0 0 12px;color:var(--mute);font-size:.9rem;max-width:70ch}
 /* The fixed wrapper keeps the scene viewport-sized and positions its overlays. */
 #wrap{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;overflow:hidden;background:var(--sky)}
 #wrap>canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+#wrap.performance-mode>canvas{visibility:hidden}
+#wrap.performance-mode{background:var(--bg)}
+#performanceNotice{padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font-size:.76rem}
 #wrap:fullscreen{width:100vw;height:100vh;height:100dvh;border-radius:0}
 #wrap:fullscreen>canvas{width:100%;height:100%}
-#info{position:absolute;z-index:4;top:12px;left:12px;width:min(280px,calc(100vw - 24px));overflow:visible;background:var(--panel);color:var(--ink);border-radius:8px;padding:8px 10px;font-size:.78rem;opacity:.96}
+#left-overlays{position:absolute;z-index:4;top:12px;left:12px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;max-width:calc(100vw - 24px);pointer-events:none}
+#simulation-status{display:flex;flex-wrap:wrap;gap:4px 12px;max-width:100%;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font-size:.76rem;opacity:.96}
+#simulation-status span{white-space:nowrap}
+#info{width:min(280px,calc(100vw - 24px));overflow:visible;background:var(--panel);color:var(--ink);border-radius:8px;padding:8px 10px;font-size:.78rem;opacity:.96;pointer-events:auto}
 #info h2{font-size:.9rem;margin:0 0 6px}
 .follow-control{margin-top:8px}
 .game-info{margin:14px 0}
@@ -31,6 +37,7 @@ p{margin:0 0 12px;color:var(--mute);font-size:.9rem;max-width:70ch}
 #game-nav svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
 #game-panel{position:absolute;z-index:5;top:70px;right:12px;bottom:12px;display:flex;flex-direction:column;width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 82px);overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.28);opacity:.97}
 #game-panel[hidden]{display:none}
+#game-panel.cladogram-open{width:min(980px,calc(100vw - 24px))}
 #game-panel-header{display:flex;flex:none;align-items:center;justify-content:space-between;gap:12px;padding:9px 12px;border-bottom:1px solid var(--line)}
 #game-panel-header h2{margin:0;font-size:1rem}
 #game-panel-header button{padding:2px 9px;font-size:1.3rem;line-height:1.2}
@@ -41,6 +48,20 @@ p{margin:0 0 12px;color:var(--mute);font-size:.9rem;max-width:70ch}
 #settingsPanel .ctl label:not(.chk){flex:1 1 145px}
 #settingsPanel input[type="range"]{width:100%}
 #settingsPanel input[type="number"]{box-sizing:border-box;width:100%}
+#designPanel>h2{font-size:1rem;margin:0 0 10px}
+.design-layout{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(145px,.75fr);gap:10px;align-items:start}
+.design-traits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.design-traits label{min-width:0;font-size:.74rem;line-height:1.25}
+.design-traits input,.design-introduction-controls input{width:100%;min-width:0;padding:5px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+.design-model-figure{min-width:0;margin:0}
+.design-model-figure figcaption{margin:0 0 5px;font-size:.85rem;font-weight:bold}
+.design-model-figure .legend{font-size:.72rem}
+.design-introduction-controls{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin:14px 0 8px}
+.design-introduction-controls label{flex:1 1 155px}
+.design-introduction-controls input{width:90px}
+.design-introduction-controls button{white-space:nowrap}
+.design-introduction-controls button:disabled{opacity:.55;cursor:not-allowed}
+.design-status{min-height:1.4em;margin:4px 0;color:var(--plant);font-size:.82rem}
 #fullscreen{margin:2px 0 4px}
 .row{margin:4px 0}.row span{float:right;font-weight:bold}
 .row .row-tooltip{float:none;position:relative;color:var(--plant);text-decoration:underline dotted;text-underline-offset:2px;cursor:help}
@@ -64,8 +85,11 @@ label.chk{flex-direction:row;align-items:center;gap:6px}
    shrinking the many genetic columns beyond readability. */
 .species{margin-top:16px}
 .species h2{font-size:1rem;margin:0 0 8px}
-.species-table-wrap{overflow:hidden;background:var(--panel);border-radius:8px}
-.species-table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:.7rem}
+.species-view-controls{display:flex;gap:6px;margin:0 0 8px}
+.species-view-controls button{padding:5px 9px;font-size:.78rem}
+.species-view-controls button[aria-pressed="true"]{background:var(--plant);color:var(--btnink)}
+.species-table-wrap{overflow-x:auto;overflow-y:hidden;background:var(--panel);border-radius:8px}
+.species-table{width:100%;min-width:980px;table-layout:fixed;border-collapse:collapse;font-size:.7rem}
 .species-table th,.species-table td{padding:5px 3px;border-bottom:1px solid var(--line);text-align:center;white-space:normal;overflow-wrap:anywhere;line-height:1.2}
 .species-table th:first-child,.species-table td:first-child{width:19%;text-align:left}
 .species-select{width:100%;padding:0;background:transparent;color:var(--plant);border-radius:0;text-align:left;text-decoration:underline;font-size:inherit;line-height:inherit;overflow-wrap:anywhere}
@@ -83,8 +107,8 @@ label.chk{flex-direction:row;align-items:center;gap:6px}
 .species-holotype-traits dd{margin:0;font-weight:bold;overflow-wrap:anywhere}
 .species-holotype-figure{min-width:0;margin:0}
 .species-holotype-figure figcaption{margin:8px 0 5px;font-size:.85rem;font-weight:bold}
-#species-holotype-model{position:relative;height:150px;overflow:hidden;border-radius:8px;background:var(--sky)}
-#species-holotype-model canvas{position:absolute;inset:0;display:block;width:100%;height:100%}
+.holotype-model{position:relative;height:150px;overflow:hidden;border-radius:8px;background:var(--sky)}
+.holotype-model canvas{position:absolute;inset:0;display:block;width:100%;height:100%}
 .species-scale-ruler{position:absolute;z-index:1;bottom:7px;left:50%;display:flex;flex-direction:column;align-items:center;gap:1px;transform:translateX(-50%);color:#fff;font-size:.72rem;font-weight:bold;text-shadow:0 1px 3px #000;pointer-events:none}
 .species-scale-ruler-line{position:relative;width:100%;height:8px;border-bottom:2px solid currentColor}
 .species-scale-ruler-line::before,.species-scale-ruler-line::after{position:absolute;bottom:-2px;width:2px;height:7px;background:currentColor;content:""}
@@ -92,6 +116,26 @@ label.chk{flex-direction:row;align-items:center;gap:6px}
 .species-scale-ruler-line::after{right:0}
 .species-ancestry{margin:0;padding-left:22px;font-size:.8rem}
 .species-ancestry li+li{margin-top:2px}
+.cladogram-layout{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(260px,1fr);gap:10px;align-items:start;margin-top:8px}
+.cladogram-scroll{height:min(65vh,700px);overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:grab}
+.cladogram-scroll.dragging{cursor:grabbing;user-select:none}
+.cladogram-tree{position:relative;min-width:100%;min-height:100%}
+.cladogram-tree svg{position:absolute;inset:0;pointer-events:none}
+.cladogram-tree .clade-branch{fill:none;stroke:var(--plant);stroke-width:1.5}
+.cladogram-tree .clade-label-line{fill:none;stroke:var(--mute);stroke-width:1}
+.cladogram-tree .clade-dot{fill:var(--plant)}
+.cladogram-tree .clade-axis{fill:none;stroke:var(--line);stroke-width:1}
+.cladogram-tree .clade-tick{fill:var(--mute);font:11px "Trebuchet MS",Verdana,sans-serif}
+.clade-node{position:absolute;display:flex;align-items:center;gap:6px;min-height:28px;max-width:210px;padding:2px 4px 2px 0;background:var(--bg);color:var(--ink);font-size:.75rem;text-align:left;white-space:nowrap}
+.clade-label{overflow:hidden;text-overflow:ellipsis}
+.clade-node:hover,.clade-node:focus-visible{z-index:1;background:var(--bg)}
+.clade-node:hover,.clade-node[aria-pressed="true"]{color:var(--plant);text-decoration:underline}
+.clade-extinct{margin-right:-2px;color:var(--mute);text-decoration:none;font-weight:700}
+.cladogram-controls{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-top:8px;font-size:.8rem}
+.cladogram-controls label{flex-direction:row;align-items:center;gap:6px}
+.cladogram-controls input[type="number"]{width:5em}
+.cladogram-scroll{overscroll-behavior:contain}
+.clade-details{margin-top:0}
 .history{margin-top:16px}
 .history h2{font-size:1rem;margin:0 0 8px}
 .history-controls{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-start;margin:8px 0}
@@ -99,13 +143,19 @@ label.chk{flex-direction:row;align-items:center;gap:6px}
 .history-metrics{display:flex;flex-wrap:wrap;gap:5px 14px;min-width:0;border:1px solid var(--line);border-radius:8px;padding:7px 10px}
 .history-metrics legend{font-size:.8rem;color:var(--mute);padding:0 4px}
 .history-metrics label{flex-direction:row;align-items:center;gap:4px;white-space:nowrap}
+@media(min-width:641px) and (max-width:820px){
+  #game-nav span{display:none}
+}
 @media(max-width:640px){
-  #info{top:10px;left:10px;width:min(250px,calc(100vw - 20px));font-size:.72rem}
+  #left-overlays{top:10px;left:10px;max-width:calc(100vw - 20px)}
+  #info{width:min(250px,calc(100vw - 20px));font-size:.72rem}
   #game-nav{top:auto;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));left:8px;justify-content:center;gap:2px;padding:4px}
   #game-nav button{gap:4px;padding:7px 8px;font-size:.73rem}
   #game-nav svg{width:19px;height:19px}
+  #game-nav span{display:none}
   #game-panel{top:auto;right:8px;bottom:calc(62px + env(safe-area-inset-bottom,0px));left:8px;width:auto;height:48vh;max-height:48vh}
   .species-detail-grid{grid-template-columns:minmax(0,1fr)}
+  .design-layout{grid-template-columns:minmax(0,1fr)}
   .species-table{font-size:.64rem}
   .species-table th,.species-table td{padding:4px 2px}
   #msg{bottom:calc(68px + env(safe-area-inset-bottom,0px));left:10px}

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cambrian shallows - core tests</title>
+<title>Cambrian shallows - simulation tests</title>
 <style>
 body{max-width:760px;margin:2rem auto;padding:0 1rem;font:16px/1.5 system-ui,sans-serif;color:#1d2a22;background:#f3f6f2}
 h1{font-size:1.5rem}
@@ -13,13 +13,30 @@ pre{white-space:pre-wrap;background:#e4ebe3;padding:1rem;border-radius:8px}
 </style>
 </head>
 <body>
-<h1>Core helper tests</h1>
-<p>This page checks a few shared simulation rules without installing anything.</p>
+<h1>Core and simulation tests</h1>
+<p>This page checks shared helpers and group behavior without installing dependencies.</p>
 <p id="summary" role="status">Running tests...</p>
 <pre id="results"></pre>
+<div id="speciesRows" hidden></div>
+<div id="cladogramTree" hidden></div>
+<div id="cladogramVisibility" hidden></div>
+<input id="cladogramHideExtinct" type="checkbox" hidden>
+<input id="cladeSignificance" type="number" value="3" hidden>
+<button id="pruneClades" hidden></button>
+<div id="cladogramScroll" hidden></div>
+<input id="mut" value="0" hidden>
+<input id="spd" value="1" hidden>
+<input id="food" value="0" hidden>
+<div id="msg" hidden></div>
+<script src="../Cambrian-shallows-body-parts.js"></script>
 <script src="../Cambrian-shallows-core.js"></script>
+<script src="../Cambrian-shallows-species-names.js"></script>
+<script>window.THREE={Vector3:function(){}}</script>
+<script src="../Cambrian-shallows-simulation.js"></script>
 <script>
+window.fishY=animal=>2.5+linearSizeFromMass(animalMemberMassKg(animal))*0.7;
 const testResults=[];
+const eyesAt=t=>({...defaultBodyParts(),eyes:makeBodyPartGene(BODY_PART_SLOTS.eyes,'photoreceptors','complexEyes',t)});
 function test(name,check){
   try{
     check();
@@ -32,7 +49,417 @@ function equal(actual,expected){
   if(actual!==expected)throw new Error(`Expected ${expected}, got ${actual}`);
 }
 function near(actual,expected){
-  if(Math.abs(actual-expected)>1e-9)throw new Error(`Expected ${expected}, got ${actual}`);
+  if(!Number.isFinite(actual)||Math.abs(actual-expected)>1e-9)throw new Error(`Expected ${expected}, got ${actual}`);
+}
+function throws(action){
+  try{action()}catch(error){return}
+  throw new Error('Expected an error');
+}
+function collectGrid(source,x,y,r){
+  const found=[];forEachGridCandidate(source,x,y,r,item=>{found.push(item)});return found;
+}
+test('selected species and genus averages weight represented living members',()=>{
+  const originalAnimals=cs,originalSpecies=species;
+  try{
+    species=[
+      {id:1,genusId:10},
+      {id:2,genusId:10},
+      {id:3,genusId:11}
+    ];
+    cs=[
+      {speciesId:1,groupSize:2,massKg:3,maxMassKg:4,swimmingSpeed:1,groundSpeed:0.05,diet:0.2,bodyParts:DEFAULTS.bodyParts,agility:1,damage:2,aggressiveness:1,birthMassFraction:0.1,averageEggs:1,gestationYears:100},
+      {speciesId:2,groupSize:3,massKg:15,maxMassKg:12,swimmingSpeed:3,groundSpeed:0.05,diet:0.6,bodyParts:eyesAt(1),agility:2,damage:4,aggressiveness:2,birthMassFraction:0.2,averageEggs:3,gestationYears:300},
+      {speciesId:3,groupSize:4,massKg:4,maxMassKg:4,swimmingSpeed:100,dead:true}
+    ];
+    const speciesById=new Map(species.map(item=>[item.id,item]));
+    const speciesAverage=currentTaxonAverages('species',1,speciesById);
+    const genusAverage=currentTaxonAverages('genus',10,speciesById);
+    equal(speciesAverage.population,2);
+    near(speciesAverage.swimmingSpeed,1);
+    equal(genusAverage.population,5);
+    near(genusAverage.swimmingSpeed,2.2);
+    near(genusAverage.groundSpeed,0.05);
+    near(genusAverage.maxMassKg,3.2);
+  }finally{
+    cs=originalAnimals;
+    species=originalSpecies;
+  }
+});
+test('clade averages include descendant genera and exclude unrelated and dead members',()=>{
+  const originalAnimals=cs,originalSpecies=species,originalGenera=genera;
+  try{
+    genera=[{id:10,parentGenusId:null},{id:11,parentGenusId:10},{id:12,parentGenusId:11},{id:13,parentGenusId:10}];
+    species=[{id:1,genusId:10},{id:2,genusId:11},{id:3,genusId:12},{id:4,genusId:13}];
+    const member=(speciesId,groupSize,swimmingSpeed)=>({speciesId,groupSize,massKg:groupSize,maxMassKg:groupSize,swimmingSpeed,groundSpeed:0.05,diet:0.2,bodyParts:DEFAULTS.bodyParts,agility:1,damage:2,aggressiveness:1,birthMassFraction:0.1,averageEggs:1,gestationYears:100});
+    cs=[member(1,1,1),member(2,2,2),member(3,3,4),member(4,4,10),{...member(3,9,99),dead:true}];
+    const byId=new Map(species.map(item=>[item.id,item]));
+    const branch=currentTaxonAverages('clade',11,byId);
+    equal(branch.population,5);near(branch.swimmingSpeed,3.2);
+    equal(currentTaxonAverages('clade',10,byId).population,10);
+    equal(currentTaxonAverages('clade',13,byId).population,4);
+    cs=[];equal(currentTaxonAverages('clade',11,byId),null);
+  }finally{cs=originalAnimals;species=originalSpecies;genera=originalGenera}
+});
+test('cladogram layout uses founding years and keeps each branch together',()=>{
+  const genus=(id,parentGenusId,foundingYear,score)=>({id,parentGenusId,foundingYear,holotypeProfile:[score]});
+  const layout=cladogramLayout([genus(1,null,0,0),genus(2,1,100,0.1),genus(3,1,400,0.8),genus(4,2,300,0.2)],1000);
+  equal(layout.ordered.map(node=>node.genus.id).join(','),'1,2,4,3');
+  near(layout.nodes.get(1).y,30);
+  near((layout.nodes.get(4).y-30)/(layout.nodes.get(3).y-30),0.75);
+  equal(layout.nodes.get(2).x<layout.nodes.get(4).x&&layout.nodes.get(4).x<layout.nodes.get(3).x,true);
+});
+test('cladogram zoom filters by total species count with a five-clade minimum',()=>{
+  const clades=Array.from({length:30},(_,index)=>({id:index+1,parentGenusId:null}));
+  const stats=new Map(clades.map(genus=>[genus.id,{species:genus.id,living:genus.id%2===0}]));
+  const all=visibleCladogramClades(clades,stats,false,1);
+  const half=visibleCladogramClades(clades,stats,false,0.5);
+  const out=visibleCladogramClades(clades,stats,false,0.2);
+  equal(all.clades.length,30);equal(half.clades.length,15);equal(out.clades.length,6);
+  equal(half.minimumSpecies,16);equal(out.minimumSpecies,25);
+  equal(out.clades.some(genus=>stats.get(genus.id).living),true);
+  equal(visibleCladogramClades(clades.slice(0,8),stats,false,0.2).clades.length,5);
+  equal(visibleCladogramClades(clades.slice(0,4),stats,false,0.2).clades.length,4);
+  const living=visibleCladogramClades(clades,stats,true,0.2);
+  equal(living.clades.length,5);equal(living.clades.every(genus=>stats.get(genus.id).living),true);
+  const many=Array.from({length:1000},(_,index)=>({id:index+1}));
+  const ties=new Map(many.map(genus=>[genus.id,{species:1,living:true}]));
+  equal(visibleCladogramClades(many,ties,false,0.2).clades.length,16);
+  equal(visibleCladogramClades(many,ties,false,1).clades.length,80);
+  const lineage=Array.from({length:30},(_,index)=>({id:index+1,parentGenusId:index?index:null,foundingYear:index,holotypeProfile:[0]}));
+  const lineageStats=new Map(lineage.map(genus=>[genus.id,{species:1,living:true}]));
+  for(const hideExtinct of [false,true]){
+    const selected=visibleCladogramClades(lineage,lineageStats,hideExtinct,0.2).clades;
+    equal(cladogramLayout(selected,1000).ordered.length,6);
+  }
+});
+test('cladogram zoom scales horizontal and vertical positions',()=>{
+  const genus=(id,parentGenusId,foundingYear)=>({id,parentGenusId,foundingYear,holotypeProfile:[0]});
+  const clades=[genus(1,null,0),genus(2,1,500)];
+  const normal=cladogramLayout(clades,1000,1),out=cladogramLayout(clades,1000,0.2),inside=cladogramLayout(clades,1000,2);
+  near(normal.spacing,140);
+  near(out.nodes.get(2).x-out.nodes.get(1).x,normal.spacing*0.2);
+  near(inside.nodes.get(2).x-inside.nodes.get(1).x,normal.spacing*2);
+  near(out.nodes.get(2).y-30,(normal.nodes.get(2).y-30)*0.2);
+  const crowded=cladogramLayout(Array.from({length:8},(_,index)=>genus(index+1,null,0)),1000,0.2);
+  for(let i=0;i<crowded.ordered.length;i++)for(let j=0;j<i;j++){
+    const a=crowded.ordered[i],b=crowded.ordered[j];
+    equal(a.x-b.x>=210||Math.abs(a.labelY-b.labelY)>=28,true);
+    near(a.y,30);
+  }
+  equal(crowded.contentHeight>=Math.max(...crowded.ordered.map(node=>node.labelY+14)),true);
+});
+test('clade statistics count all species ever and pruning removes small extinct clades',()=>{
+  const originals=[cs,eggs,species,genera];
+  try{
+    const genus=(id,parentGenusId)=>({id,parentGenusId,foundingYear:id,holotypeProfile:[0],pluralName:`G${id}`});
+    const item=(id,genusId)=>({id,genusId});
+    genera=[genus(1,null),genus(2,1),genus(3,1),genus(4,3)];
+    species=[item(1,1),item(2,1),item(3,2),item(4,3),item(5,4)];
+    cs=[{speciesId:3,dead:false}];eggs=[];
+    let stats=cladeStatistics();
+    equal(stats.get(1).species,5);equal(stats.get(3).species,2);
+    equal(stats.get(1).living,true);equal(stats.get(3).living,false);
+    const saved=cladeSignificance;cladeSignificance=3;
+    equal(pruneExtinctClades(),2);
+    cladeSignificance=saved;
+    equal(genera.map(g=>g.id).join(','),'1,2');
+    equal(species.map(s=>s.id).join(','),'1,2,3');
+  }finally{[cs,eggs,species,genera]=originals}
+});
+test('body-part genes blend stats proportionally between their two parts',()=>{
+  const eyes=BODY_PART_SLOTS.eyes,gene=makeBodyPartGene(eyes,'photoreceptors','complexEyes',0.25),stats=bodyPartStats(eyes,gene);
+  near(stats.visionRangeMeters,22.5);near(stats.visionAngleDegrees,247.5);
+  equal(describeBodyPart(eyes,gene),'75% Photoreceptors · 25% Complex eyes');
+  const pure=bodyPartStats(eyes,bodyPartNodeGene(eyes,'complexEyes'));
+  near(pure.visionRangeMeters,60);near(pure.visionAngleDegrees,180);
+  const animal=applyBodyPartStats({bodyParts:defaultBodyParts()});
+  near(animal.vision,10);near(animal.visionHalfAngle,3*Math.PI/4);
+  throws(()=>makeBodyPartGene(eyes,'complexEyes','photoreceptors',0.5));
+  throws(()=>makeBodyPartGene(eyes,'photoreceptors','complexEyes',1.2));
+});
+test('no eyes and intermediate eyes derive range, angle and upkeep',()=>{
+  const slot=BODY_PART_SLOTS.eyes;
+  const animal=t=>applyBodyPartStats({bodyParts:{...defaultBodyParts(),eyes:makeBodyPartGene(slot,'noEyes','photoreceptors',t)}});
+  const none=animal(0),half=animal(0.5),photo=animal(1);
+  near(none.vision,0);near(none.visionHalfAngle,3*Math.PI/4);near(none.visionUpkeep,0);
+  near(half.vision,5);near(half.visionHalfAngle,3*Math.PI/4);near(half.visionUpkeep,0.015);
+  near(photo.vision,10);near(photo.visionUpkeep,0.03);
+  const savedFishY=window.fishY;
+  try{
+    window.fishY=()=>0;
+    none.x=0;none.y=0;none.h=0;none.a=0;
+    equal(nearestCandidates(none,[{x:0,y:0,h:0}],null),null);
+  }finally{window.fishY=savedFishY}
+});
+test('eye mutations can cross photoreceptors in both directions',()=>{
+  const slot=BODY_PART_SLOTS.eyes,sequence=values=>()=>values.shift();
+  const towardComplex=mutateBodyPartGene(slot,makeBodyPartGene(slot,'noEyes','photoreceptors',0.95),0.2,sequence([1,0]));
+  equal(towardComplex.from,'photoreceptors');equal(towardComplex.to,'complexEyes');near(towardComplex.t,0.15);
+  const towardNone=mutateBodyPartGene(slot,makeBodyPartGene(slot,'photoreceptors','complexEyes',0.05),0.2,sequence([0,0.5]));
+  equal(towardNone.from,'noEyes');equal(towardNone.to,'photoreceptors');near(towardNone.t,0.85);
+});
+test('compound eyes blend vision on the photoreceptor branch',()=>{
+  const slot=BODY_PART_SLOTS.eyes,sequence=values=>()=>values.shift();
+  const edges=slot.edges.filter(edge=>edge.includes('compoundEyes'));
+  equal(edges.length,2);equal(edges[0].join('>'),'photoreceptors>compoundEyes');equal(edges[1].join('>'),'compoundEyes>eyeStalks');
+  const half=makeBodyPartGene(slot,'photoreceptors','compoundEyes',0.5);
+  const stats=bodyPartStats(slot,half),pure=bodyPartStats(slot,bodyPartNodeGene(slot,'compoundEyes'));
+  near(stats.visionRangeMeters,20);near(stats.visionAngleDegrees,270);near(stats.visionUpkeep,0.045);
+  near(pure.visionRangeMeters,30);near(pure.visionAngleDegrees,270);near(pure.visionUpkeep,0.06);
+  const incoming=mutateBodyPartGene(slot,makeBodyPartGene(slot,'noEyes','photoreceptors',0.95),0.2,sequence([1,0.99]));
+  equal(incoming.from,'photoreceptors');equal(incoming.to,'compoundEyes');near(incoming.t,0.15);
+  const outgoing=mutateBodyPartGene(slot,makeBodyPartGene(slot,'photoreceptors','compoundEyes',0.05),0.2,sequence([0,0.5]));
+  equal(outgoing.from,'noEyes');equal(outgoing.to,'photoreceptors');near(outgoing.t,0.85);
+  const reflected=mutateBodyPartGene(slot,makeBodyPartGene(slot,'photoreceptors','compoundEyes',0.95),0.2,sequence([1,0]));
+  equal(reflected.to,'compoundEyes');near(reflected.t,0.85);
+  throws(()=>makeBodyPartGene(slot,'compoundEyes','complexEyes',0.5));
+});
+test('eye stalks evolve from compound eyes and improve their vision cone',()=>{
+  const slot=BODY_PART_SLOTS.eyes,sequence=values=>()=>values.shift();
+  const edges=slot.edges.filter(edge=>edge.includes('eyeStalks'));
+  equal(edges.length,1);equal(edges[0].join('>'),'compoundEyes>eyeStalks');
+  const gene=t=>makeBodyPartGene(slot,'compoundEyes','eyeStalks',t);
+  const half=bodyPartStats(slot,gene(0.5)),animal=applyBodyPartStats({bodyParts:{...defaultBodyParts(),eyes:gene(1)}});
+  near(half.visionRangeMeters,30);near(half.visionAngleDegrees,300);near(half.visionUpkeep,0.065);
+  near(animal.vision,30);near(animal.visionHalfAngle,165*Math.PI/180);near(animal.visionUpkeep,0.07);
+  const incoming=mutateBodyPartGene(slot,makeBodyPartGene(slot,'photoreceptors','compoundEyes',0.95),0.2,sequence([1,0.75]));
+  equal(incoming.from,'compoundEyes');equal(incoming.to,'eyeStalks');near(incoming.t,0.15);
+  const outgoing=mutateBodyPartGene(slot,gene(0.05),0.2,sequence([0,0]));
+  equal(outgoing.from,'photoreceptors');equal(outgoing.to,'compoundEyes');near(outgoing.t,0.85);
+  const reflected=mutateBodyPartGene(slot,gene(0.95),0.2,sequence([1,0]));
+  equal(reflected.to,'eyeStalks');near(reflected.t,0.85);
+  throws(()=>makeBodyPartGene(slot,'photoreceptors','eyeStalks',0.5));
+});
+test('tail and limbs independently blend locomotion and fin upkeep',()=>{
+  const tail=BODY_PART_SLOTS.tail,limbs=BODY_PART_SLOTS.limbs;
+  const parts=(tailNode,limbNode)=>({...defaultBodyParts(),tail:bodyPartNodeGene(tail,tailNode),limbs:bodyPartNodeGene(limbs,limbNode)});
+  const simple=combinedBodyPartStats(parts('simpleTail','noLimbs'));
+  near(simple.swimmingSpeed,0.1);near(simple.agility,1);near(simple.finUpkeep,0.01);
+  for(const [slot,nodes,primary,secondary] of [
+    [tail,['simpleTail','simpleFinnedTail','caudalTailFin'],'swimmingSpeed','agility'],
+    [limbs,['noLimbs','simpleFinFold','rayFin'],'agility','swimmingSpeed']
+  ]){
+    const values=nodes.map(node=>bodyPartStats(slot,bodyPartNodeGene(slot,node)));
+    for(let i=1;i<values.length;i++){
+      equal(values[i][primary]>values[i-1][primary],true);
+      equal(values[i][secondary]>values[i-1][secondary],true);
+      equal(values[i][secondary]-values[i-1][secondary]<(values[i][primary]-values[i-1][primary])*0.2,true);
+      equal(values[i].finUpkeep>values[i-1].finUpkeep,true);
+    }
+    const halfway=bodyPartStats(slot,makeBodyPartGene(slot,nodes[0],nodes[1],0.5));
+    for(const key of [primary,secondary,'finUpkeep'])near(halfway[key],(values[0][key]+values[1][key])/2);
+    const forward=mutateBodyPartGene(slot,makeBodyPartGene(slot,nodes[0],nodes[1],0.95),0.2,(()=>{const v=[1,0.75];return()=>v.shift()})());
+    equal(forward.from,nodes[1]);equal(forward.to,nodes[2]);near(forward.t,0.15);
+    const reverse=mutateBodyPartGene(slot,makeBodyPartGene(slot,nodes[1],nodes[2],0.05),0.2,(()=>{const v=[0,0];return()=>v.shift()})());
+    equal(reverse.from,nodes[0]);equal(reverse.to,nodes[1]);near(reverse.t,0.85);
+    throws(()=>makeBodyPartGene(slot,nodes[0],nodes[2],0.5));
+  }
+  const advanced=applyBodyPartStats({bodyParts:parts('caudalTailFin','rayFin')});
+  near(advanced.swimmingSpeed,1.15);near(advanced.groundSpeed,0.1);near(advanced.agility,5.2);near(advanced.finUpkeep,0.16);
+});
+test('lobopods branch from no limbs and contribute interpolated ground speed and upkeep',()=>{
+  const limbs=BODY_PART_SLOTS.limbs,tail=BODY_PART_SLOTS.tail,base=defaultBodyParts();
+  const gene=t=>makeBodyPartGene(limbs,'noLimbs','smallLobopods',t);
+  const parts=t=>({...base,limbs:gene(t)});
+  const half=applyBodyPartStats({bodyParts:parts(0.5)}),full=applyBodyPartStats({bodyParts:parts(1)});
+  near(half.groundSpeed,0.075);near(half.finUpkeep,0.01);
+  near(full.groundSpeed,0.1);near(full.swimmingSpeed,0);near(full.finUpkeep,0.02);
+  near(bodyPartDerivedStats(parts(1)).groundSpeed,0.1);
+  const tailed=applyBodyPartStats({bodyParts:{...parts(1),tail:bodyPartNodeGene(tail,'simpleTail')}});
+  near(tailed.groundSpeed,0.125);
+  const ray=applyBodyPartStats({bodyParts:{...base,limbs:bodyPartNodeGene(limbs,'rayFin')}});
+  near(ray.groundSpeed,0.075);
+  const forward=mutateBodyPartGene(limbs,makeBodyPartGene(limbs,'noLimbs','simpleFinFold',0.05),0.2,(()=>{const v=[0,0.9];return()=>v.shift()})());
+  equal(forward.to,'smallLobopods');near(forward.t,0.15);
+  const reverse=mutateBodyPartGene(limbs,gene(0.05),0.2,(()=>{const v=[0,0];return()=>v.shift()})());
+  equal(reverse.to,'simpleFinFold');near(reverse.t,0.15);
+  throws(()=>makeBodyPartGene(limbs,'smallLobopods','rayFin',0.5));
+});
+test('body-part animation strength follows the limb blend',()=>{
+  const limbs=BODY_PART_SLOTS.limbs,base=defaultBodyParts();
+  const parts=(to,t)=>({...base,limbs:makeBodyPartGene(limbs,'noLimbs',to,t)});
+  near(bodyPartAnimationWeight(parts('smallLobopods',0),'inchworm'),1);
+  near(bodyPartAnimationWeight(parts('smallLobopods',0.5),'inchworm'),0.5);
+  near(bodyPartAnimationWeight(parts('smallLobopods',1),'inchworm'),0);
+  near(bodyPartAnimationWeight(parts('simpleFinFold',0.5),'inchworm'),0.5);
+  near(bodyPartAnimationWeight(base,'unknown'),0);
+  const animal=t=>({bodyParts:parts('smallLobopods',t),currentMovementSpeed:0.05});
+  const quarterCycle=Math.PI/(2*0.04);
+  near(inchwormStretch(animal(0),quarterCycle),1.18);
+  near(inchwormStretch(animal(0.5),quarterCycle),1+0.09*Math.sin(Math.PI/4));
+  near(inchwormStretch(animal(0.5),2*quarterCycle),1.09);
+  near(inchwormStretch(animal(1),quarterCycle),1);
+  near(inchwormStretch({...animal(0),currentMovementSpeed:0},quarterCycle),1);
+});
+test('back fins evolve along their graph and add swimming stats without ground speed',()=>{
+  const back=BODY_PART_SLOTS.back,base=defaultBodyParts();
+  equal(describeBodyPart(back,base.back),'100% Nothing');
+  const gene=t=>makeBodyPartGene(back,'nothing','simpleDorsalFin',t);
+  const stats=t=>applyBodyPartStats({bodyParts:{...base,back:gene(t)}});
+  const half=stats(0.5),simple=stats(1);
+  near(half.swimmingSpeed,0.0125);near(half.agility,1.75);near(half.finUpkeep,0.01);near(half.groundSpeed,0.05);
+  near(simple.swimmingSpeed,0.025);near(simple.agility,2.55);near(simple.finUpkeep,0.02);
+  const dorsal=applyBodyPartStats({bodyParts:{...base,back:bodyPartNodeGene(back,'dorsalFin')}});
+  near(dorsal.swimmingSpeed,0.05);near(dorsal.agility,5.05);near(dorsal.finUpkeep,0.06);near(dorsal.groundSpeed,0.05);
+  const forward=mutateBodyPartGene(back,gene(0.95),0.2,(()=>{const v=[1,0.75];return()=>v.shift()})());
+  equal(forward.from,'simpleDorsalFin');equal(forward.to,'dorsalFin');near(forward.t,0.15);
+  const reverse=mutateBodyPartGene(back,makeBodyPartGene(back,'simpleDorsalFin','dorsalFin',0.05),0.2,(()=>{const v=[0,0];return()=>v.shift()})());
+  equal(reverse.from,'nothing');near(reverse.t,0.85);
+  throws(()=>makeBodyPartGene(back,'nothing','dorsalFin',0.5));
+});
+test('no tail has no swimming speed and movement uses the faster mode',()=>{
+  const tail=BODY_PART_SLOTS.tail,base=defaultBodyParts();
+  const gene=t=>makeBodyPartGene(tail,'noTail','simpleTail',t);
+  const animal=t=>applyBodyPartStats({bodyParts:{...base,tail:gene(t)}});
+  const none=animal(0),half=animal(0.5),full=animal(1);
+  near(none.swimmingSpeed,0);near(none.groundSpeed,0.05);equal(isCrawling(none),true);near(locomotionSpeed(none),0.05);
+  equal(describeBodyPart(tail,base.tail),'100% No tail');
+  near(half.swimmingSpeed,0.05);near(half.groundSpeed,0.0625);equal(isCrawling(half),true);
+  near(full.swimmingSpeed,0.1);near(full.groundSpeed,0.075);equal(isCrawling(full),false);
+  near(bodyPartDerivedStats({...base,tail:gene(0.5)}).groundSpeed,half.groundSpeed);
+  equal(isCrawling({swimmingSpeed:0.075,groundSpeed:0.075}),false);
+  const finned=animal(1);finned.bodyParts={...base,tail:bodyPartNodeGene(tail,'simpleFinnedTail')};applyBodyPartStats(finned);
+  near(finned.groundSpeed,0.075);
+  const noTail=bodyPartNodeGene(tail,'noTail');
+  equal(noTail.from,'noTail');near(noTail.t,0);
+  const reverse=mutateBodyPartGene(tail,gene(0.05),0.2,(()=>{const v=[0,0];return()=>v.shift()})());
+  equal(reverse.from,'noTail');near(reverse.t,0.15);
+});
+test('crawlers descend before moving and stay on slopes within their speed budget',()=>{
+  const original=seabedHeight;
+  try{
+    seabedHeight=()=>0;
+    const c=applyBodyPartStats({x:10,y:10,h:0,a:0,massKg:1,groupSize:1,bodyParts:{...defaultBodyParts(),tail:bodyPartNodeGene(BODY_PART_SLOTS.tail,'noTail')}});
+    c.h=seabedOffset(c)+0.04;
+    const move=crawlStep(c,0.05,1,false);
+    near(c.x,10.03);near(c.h,seabedOffset(c));near(move.moveSpeed,0.03);near(move.vspd,-0.04);
+    const x=c.x;
+    crawlStep(c,0.05,1,true);near(c.x,x);equal(isOnSeabed(c),true);
+    seabedHeight=(x,y)=>0.75*(x-10);c.h=seabedOffset(c);
+    const before={x:c.x,h:c.h},slope=crawlStep(c,0.05,1,false);
+    equal(c.x>before.x,true);near(c.h,seabedOffset(c));
+    equal(slope.moveSpeed<=0.05,true);equal(c.h>before.h,true);near(c.pitch,Math.atan(0.75));
+    c.a=Math.PI;crawlStep(c,0.05,1,true);near(c.pitch,-Math.atan(0.75));
+    c.a=Math.PI/2;crawlStep(c,0.05,1,true);near(c.pitch,0);
+  }finally{seabedHeight=original}
+});
+test('crawlers target only food within reach of the seabed',()=>{
+  const original=seabedHeight;
+  try{
+    seabedHeight=()=>0;
+    const c=applyBodyPartStats({x:10,y:10,h:0,a:0,massKg:1,groupSize:1,bodyParts:{...defaultBodyParts(),tail:bodyPartNodeGene(BODY_PART_SLOTS.tail,'noTail')}});
+    const radius=animalVerticalRadius(c);
+    equal(canReachFood(c,{kind:'phyto',x:10,y:10,height:radius}),true);
+    equal(canReachFood(c,{kind:'phyto',x:10,y:10,height:radius+PLANKTON_INTERACTION_RADIUS_METERS+animalBodyRadius(c)+1}),false);
+    equal(canReachFood(c,{kind:'seaweed',x:10,y:10,baseHeight:0}),true);
+    const swimmer=applyBodyPartStats({...c,bodyParts:{...defaultBodyParts(),tail:bodyPartNodeGene(BODY_PART_SLOTS.tail,'simpleTail')}});
+    equal(canReachFood(swimmer,{kind:'phyto',x:10,y:10,height:100}),true);
+  }finally{seabedHeight=original}
+});
+test('locomotion genes merge and profiles do not encode cached speed or agility',()=>{
+  const parts=(tail,limbs)=>({...defaultBodyParts(),tail,limbs});
+  const t=BODY_PART_SLOTS.tail,l=BODY_PART_SLOTS.limbs;
+  const a=parts(bodyPartNodeGene(t,'simpleTail'),bodyPartNodeGene(l,'noLimbs'));
+  const b=parts(bodyPartNodeGene(t,'simpleFinnedTail'),bodyPartNodeGene(l,'simpleFinFold'));
+  const merged=blendBodyParts(a,1,b,1),animal=applyBodyPartStats({bodyParts:merged});
+  near(animal.swimmingSpeed,0.2875);near(animal.groundSpeed,0.075);near(animal.agility,1.825);near(animal.finUpkeep,0.035);
+  const fixture={...animal,massKg:1,maxMassKg:1,groupSize:1,diet:0.1,damage:1,aggressiveness:1,birthMassFraction:0.1,averageEggs:1,gestationYears:1000};
+  equal(geneticProfile(fixture).join(','),geneticProfile({...fixture,swimmingSpeed:999,agility:999}).join(','));
+  equal(geneticProfile({...fixture,bodyParts:a}).join(',')===geneticProfile({...fixture,bodyParts:b}).join(','),false);
+});
+test('body-part averages follow the shortest path and group weights',()=>{
+  const slot={nodes:{A:{},B:{},C:{},D:{}},edges:[['A','B'],['B','C'],['C','D']]};
+  const a=makeBodyPartGene(slot,'A','B',0.5),b=makeBodyPartGene(slot,'C','D',0.5);
+  const midpoint=blendBodyPartGenes(slot,a,1,b,1);
+  equal(midpoint.from,'B');equal(midpoint.to,'C');near(midpoint.t,0.5);
+  const weighted=blendBodyPartGenes(slot,a,2,b,1);
+  equal(weighted.from,'B');equal(weighted.to,'C');near(weighted.t,1/6);
+  const reverse=blendBodyPartGenes(slot,b,1,a,2);
+  equal(reverse.from,'B');equal(reverse.to,'C');near(reverse.t,1/6);
+  const same=blendBodyPartGenes(slot,a,1,makeBodyPartGene(slot,'A','B',1),3);
+  equal(same.from,'A');equal(same.to,'B');near(same.t,0.875);
+});
+test('body-part graphs contain only connected nodes',()=>{
+  for(const [id,slot] of Object.entries(BODY_PART_SLOTS)){
+    const nodes=Object.keys(slot.nodes),visited=new Set([nodes[0]]),pending=[nodes[0]];
+    if(!nodes.length)throw new Error(`Body-part slot ${id} has no nodes`);
+    while(pending.length){
+      const current=pending.pop();
+      for(const [from,to] of slot.edges){
+        if(!slot.nodes[from]||!slot.nodes[to])throw new Error(`Unknown edge node in ${id}`);
+        const next=from===current?to:to===current?from:null;
+        if(next!==null&&!visited.has(next)){visited.add(next);pending.push(next)}
+      }
+    }
+    if(visited.size!==nodes.length)throw new Error(`Disconnected body-part graph: ${id}`);
+  }
+});
+test('body-part averages randomly choose among equally short paths',()=>{
+  const slot={nodes:{X:{},A:{},B:{},C:{},D:{},Y:{}},edges:[['X','A'],['A','B'],['B','D'],['A','C'],['C','D'],['D','Y']]};
+  const a=makeBodyPartGene(slot,'X','A',0.5),b=makeBodyPartGene(slot,'D','Y',0.5);
+  const first=bodyPartNodeWeights(slot,blendBodyPartGenes(slot,a,1,b,1,()=>0));
+  const second=bodyPartNodeWeights(slot,blendBodyPartGenes(slot,a,1,b,1,()=>0.999));
+  near(first.B,1);near(second.C,1);
+});
+test('contact merging averages eyes on different edges and updates vision',()=>{
+  const oldThreshold=groupMassThresholdKg;
+  try{
+    groupMassThresholdKg=10;
+    const makeGroup=(id,groupSize,gene)=>applyBodyPartStats({
+      id,speciesId:1,x:10,y:10,h:0,groupSize,massKg:groupSize,maxMassKg:groupSize,
+      energyKcal:100,eggInvestmentKcal:0,ancestors:[],gestationYearsElapsed:-1,bodyParts:{...defaultBodyParts(),eyes:gene}
+    });
+    const slot=BODY_PART_SLOTS.eyes;
+    const a=makeGroup(1,2,makeBodyPartGene(slot,'photoreceptors','complexEyes',0.5));
+    const b=makeGroup(2,1,makeBodyPartGene(slot,'noEyes','photoreceptors',0.5));
+    const merged=mergeAnimalGroupsOnContact([a,b]);
+    equal(merged.length,1);equal(merged[0].groupSize,3);
+    equal(a.bodyParts.eyes.from,'photoreceptors');equal(a.bodyParts.eyes.to,'complexEyes');
+    near(a.bodyParts.eyes.t,1/6);near(a.vision,10+50/6);near(a.visionUpkeep,0.045);
+  }finally{groupMassThresholdKg=oldThreshold}
+});
+test('body-part mutation moves along edges, branches at nodes and reflects at dead ends',()=>{
+  const node=label=>({label,stats:{visionRangeMeters:1,visionAngleDegrees:90}});
+  const slot={nodes:{A:node('A'),B:node('B'),C:node('C'),D:node('D')},edges:[['A','B'],['B','C'],['B','D']]};
+  const sequence=values=>()=>values.shift();
+  const branched=mutateBodyPartGene(slot,makeBodyPartGene(slot,'A','B',0.95),0.2,sequence([1,0.5]));
+  equal(`${branched.from}>${branched.to}`,'B>C');near(branched.t,0.15);
+  const backward=mutateBodyPartGene(slot,makeBodyPartGene(slot,'B','C',0.05),0.2,sequence([0,0.2]));
+  equal(`${backward.from}>${backward.to}`,'A>B');near(backward.t,0.85);
+  const reflected=mutateBodyPartGene(slot,makeBodyPartGene(slot,'B','D',0.95),0.2,sequence([1,0.9]));
+  equal(`${reflected.from}>${reflected.to}`,'B>D');
+  const eyes=BODY_PART_SLOTS.eyes,deadEnd=mutateBodyPartGene(eyes,bodyPartNodeGene(eyes,'photoreceptors'),0.2,sequence([0,0]));
+  near(deadEnd.t,0.2);
+  const unchanged=bodyPartNodeGene(eyes,'photoreceptors');
+  equal(mutateBodyPartGene(eyes,unchanged,0),unchanged);
+  for(let i=0;i<500;i++){
+    const genes=mutateBodyParts(defaultBodyParts(),0.15);
+    equal(genes.eyes.t>=0&&genes.eyes.t<=1,true);
+  }
+});
+test('vision cone follows the derived angle',()=>{
+  const cone=degrees=>{const half=degrees*Math.PI/360,cos=Math.cos(half);return(angle)=>outsideVisionCone(Math.cos(angle),Math.sin(angle),1,1,0,cos,cos*cos)};
+  const narrow=cone(180),wide=cone(270),stalked=cone(330),degrees=value=>value*Math.PI/180;
+  equal(narrow(degrees(80)),false);equal(narrow(degrees(100)),true);equal(narrow(degrees(180)),true);
+  equal(wide(degrees(120)),false);equal(wide(degrees(150)),true);equal(wide(degrees(180)),true);
+  equal(stalked(degrees(164)),false);equal(stalked(degrees(166)),true);
+});
+test('genetic profile uses body-part node weights instead of vision',()=>{
+  const half={swimmingSpeed:1,massKg:1,maxMassKg:1,groupSize:1,diet:0.1,bodyParts:eyesAt(0.5),agility:1,damage:1,aggressiveness:1,birthMassFraction:0.1,averageEggs:1,gestationYears:1000};
+  const profile=geneticProfile(half),holotype=speciesHolotype(half);
+  equal(profile.length,23);near(profile[2],0);near(profile[3],0.5);near(profile[4],0.5);near(profile[5],0);near(profile[6],0);
+  equal(holotype.bodyParts,half.bodyParts);near(holotype.vision,35);near(holotype.visionAngleDegrees,225);
+});
+test('cladogram layout handles deep evolutionary lineages without recursion',()=>{
+  const clades=Array.from({length:3000},(_,index)=>({id:index+1,parentGenusId:index?index:null,foundingYear:index,holotypeProfile:[0.5]}));
+  const layout=cladogramLayout(clades,3000);
+  equal(layout.ordered.length,3000);
+  equal(layout.ordered[2999].genus.id,3000);
+});
+function starvationSplitFixture(groupSize=4,energyFraction=STARVATION_SPLIT_ENERGY_FRACTION,cooldownYears=0){
+  const group={id:999,x:50,y:50,a:0,groupSize,massKg:groupSize,maxMassKg:groupSize,energyKcal:0,eggInvestmentKcal:0,ancestors:[],starvationSplitCooldownYears:cooldownYears};
+  group.energyKcal=energyFraction*energyReserveKcal(group);
+  return group;
 }
 
 test('clamp keeps values inside the range',()=>{
@@ -41,8 +468,10 @@ test('clamp keeps values inside the range',()=>{
   equal(clamp(12,0,10),10);
 });
 test('zero-strength mutations keep supported traits unchanged',()=>{
-  equal(mutateExponentialTrait(1,0,R.speed),1);
+  equal(mutateExponentialTrait(1,0,R.swimmingSpeed),1);
   equal(mutateExponentialTrait(0.6,0,R.birthMassFraction),0.6);
+  equal(mutateExponentialTrait(DEFAULTS.damage,0,R.damage),DEFAULTS.damage);
+  equal(mutateExponentialTrait(DEFAULTS.aggressiveness,0,R.aggressiveness),DEFAULTS.aggressiveness);
 });
 test('gestation and hatching scale with birth mass',()=>{
   near(gestationDuration(DEFAULT_BIRTH_MASS_FRACTION,1000),1000);
@@ -54,11 +483,342 @@ test('resource bites never exceed available mass',()=>{
   equal(resourceBiteMassKg({massKg:0.5,maxMassKg:10,biteMassKg:2}),0.5);
   equal(resourceBiteMassKg({massKg:5,maxMassKg:0,biteMassKg:2}),0);
 });
+test('group offspring use the summed independent Poisson mean',()=>{
+  const originalSamplePoisson=samplePoisson;
+  let observedMean=0;
+  try{
+    samplePoisson=mean=>{observedMean=mean;return 7};
+    equal(sampleGroupOffspringCount(2.5,4),7);
+    near(observedMean,10);
+  }finally{samplePoisson=originalSamplePoisson}
+});
+test('the egg limit counts parental clutches represented by each cluster',()=>{
+  const clusters=[{parentClutches:100},{parentClutches:145},{}],used=eggClutchCountFromClusters(clusters);
+  equal(used,246);
+  equal(canAddEggClutch(used,4),true);
+  equal(canAddEggClutch(used,5),false);
+});
+test('faster prey has a lower pursuit priority',()=>{
+  equal(relativeSpeedTravelCost(100,2,1),100);
+  equal(relativeSpeedTravelCost(100,2,2),100);
+  equal(relativeSpeedTravelCost(100,1,2),200);
+});
+test('aggressiveness sets huntable prey size relative to member mass',()=>{
+  const cautious={massKg:20,groupSize:4,aggressiveness:0.5},bold={massKg:20,groupSize:4,aggressiveness:2};
+  equal(canHuntAnimal(cautious,{massKg:2.5}),true);
+  equal(canHuntAnimal(cautious,{massKg:3}),false);
+  equal(canHuntAnimal(bold,{massKg:10}),true);
+  equal(canHuntAnimal(bold,{massKg:11}),false);
+});
+test('held live-prey targets become invalid when prey exceeds the aggression limit',()=>{
+  const hunter={id:1,massKg:10,groupSize:1,aggressiveness:0.5,diet:1,energyKcal:10000},prey={id:2,massKg:6,maxMassKg:6,groupSize:1,energyKcal:10000,ancestors:[]};
+  equal(validFoodTarget(hunter,prey,0,1,0.3,0.2,0.1,0.1),false);
+  hunter.aggressiveness=1;
+  equal(validFoodTarget(hunter,prey,0,1,0.3,0.2,0.1,0.1),true);
+});
+test('introduced cohort protection blocks hunting for 5000 simulation years',()=>{
+  const cohort={protectedUntilYear:5000};
+  const hunter={massKg:1,groupSize:1,aggressiveness:2,introduction:cohort};
+  const companion={massKg:1,groupSize:1,introduction:cohort};
+  const other={massKg:1,groupSize:1,aggressiveness:2,introduction:{protectedUntilYear:5000}};
+  equal(introductionProtected(hunter,4999.5),true);
+  equal(introductionProtected(hunter,5000),false);
+  equal(canHuntAnimal(hunter,companion,4999.5),false);
+  equal(canHuntAnimal(hunter,other,4999.5),true);
+  equal(canHuntAnimal(other,companion,4999.5),true);
+  equal(canHuntAnimal(hunter,companion,5000),true);
+});
+test('damage depletes health over multiple bites and can kill multiple group members',()=>{
+  const prey={massKg:3,groupSize:3,hitPoints:10};
+  equal(maxHitPoints(prey),10);
+  equal(applyAnimalDamage(prey,2),0);
+  near(prey.hitPoints,8);
+  equal(applyAnimalDamage(prey,10,2),1);
+  near(prey.hitPoints,8);
+});
+test('health regenerates to its mass-scaled maximum',()=>{
+  const prey={massKg:1,groupSize:1,hitPoints:5};
+  regenerateHitPoints(prey,10);
+  near(prey.hitPoints,5.3);
+  regenerateHitPoints(prey,1000);
+  equal(prey.hitPoints,maxHitPoints(prey));
+});
+test('damage and hit points both scale with per-member massScaleEfficiency',()=>{
+  const large={massKg:10,maxMassKg:10,groupSize:1,damage:2},member={massKg:5,maxMassKg:5,groupSize:1,damage:2},group={massKg:20,maxMassKg:20,groupSize:4,damage:2};
+  near(maxHitPoints(large),HIT_POINTS_PER_KG*10*10**0.75);
+  near(animalAttackDamage(large),2*10*10**0.75);
+  near(maxHitPoints(group),maxHitPoints(member));
+  near(animalAttackDamage(group),animalAttackDamage(member));
+});
+test('damage upkeep scales with damage and group size',()=>{
+  near(damageUpkeepKcalPerYear({damage:2,groupSize:3,aggressiveness:2}),0.06);
+  near(animalAttackDamage({damage:2,massKg:20,groupSize:4}),2*5*5**0.75);
+});
+test('animals pivot when a target is close and not yet faced',()=>{
+  equal(needsTurnInPlace(2,5,Math.PI,0.1),true);
+  equal(needsTurnInPlace(6,5,Math.PI,0.1),false);
+  equal(needsTurnInPlace(2,5,0,0.1),false);
+});
 test('group helpers distinguish group size from member mass',()=>{
   const group={groupSize:4,massKg:20,maxMassKg:40};
   equal(animalGroupSize(group),4);
   equal(animalMemberMassKg(group),5);
   equal(animalMemberMaxMassKg(group),10);
+});
+test('same-species group merging averages member traits and combines group records',()=>{
+  const a={id:81,speciesId:4,x:0,y:0,h:0,pitch:0,a:0,groupSize:2,massKg:2,maxMassKg:4,energyKcal:100,eggInvestmentKcal:10,swimmingSpeed:1,diet:0.2,bodyParts:eyesAt(0.2),agility:1,damage:2,aggressiveness:1,birthMassFraction:0.2,averageEggs:2,gestationYears:1000,gen:3,ageYears:10,lifespanYears:1000,hitPoints:4,gestatingCount:1,gestationYearsElapsed:20,kids:2,meals:3,offspringHatched:5,ancestors:[8],currentEnergyUsageKcalPerYear:2,currentEnergyUsageBreakdownKcalPerYear:{basal:2}};
+  const b={id:82,speciesId:4,x:10,y:0,h:0,pitch:0,a:Math.PI,groupSize:3,massKg:3,maxMassKg:9,energyKcal:200,eggInvestmentKcal:20,swimmingSpeed:2,diet:0.8,bodyParts:eyesAt(0.8),agility:4,damage:5,aggressiveness:2,birthMassFraction:0.5,averageEggs:5,gestationYears:2000,gen:6,ageYears:40,lifespanYears:2000,hitPoints:8,gestatingCount:2,gestationYearsElapsed:50,kids:4,meals:6,offspringHatched:7,ancestors:[9],currentEnergyUsageKcalPerYear:3,currentEnergyUsageBreakdownKcalPerYear:{basal:3}};
+  mergeAnimalGroupData(a,b);
+  equal(a.groupSize,5);
+  near(a.swimmingSpeed,0);near(a.groundSpeed,0.05);near(a.agility,0.95);
+  near(a.diet,0.56);
+  near(a.bodyParts.eyes.t,0.56);near(a.vision,10+50*0.56);
+  near(a.damage,3.8);
+  near(a.massKg,5);
+  near(a.maxMassKg,13);
+  near(a.energyKcal,300);
+  near(a.eggInvestmentKcal,30);
+  near(a.hitPoints,6.4);
+  equal(a.gestatingCount,3);
+  near(a.gestationYearsElapsed,40);
+  equal(a.kids,6);
+  equal(a.meals,9);
+  equal(a.offspringHatched,12);
+  equal(a.ancestors.includes(8)&&a.ancestors.includes(9)&&a.ancestors.includes(82),true);
+  near(a.currentEnergyUsageKcalPerYear,5);
+  near(a.currentEnergyUsageBreakdownKcalPerYear.basal,5);
+});
+test('splitting a merged group conserves cumulative records and gestation state',()=>{
+  const group=starvationSplitFixture(5);
+  group.kids=7;group.meals=11;group.offspringHatched=13;group.gestatingCount=3;group.gestationYearsElapsed=40;group.eggInvestmentKcal=90;
+  const sibling=splitAnimalGroupOnce(group);
+  equal(group.kids+sibling.kids,7);
+  equal(group.meals+sibling.meals,11);
+  equal(group.offspringHatched+sibling.offspringHatched,13);
+  equal(group.gestatingCount+sibling.gestatingCount,3);
+  near(group.eggInvestmentKcal+sibling.eggInvestmentKcal,90);
+  equal(group.gestationYearsElapsed,sibling.gestationYearsElapsed);
+});
+test('contact aggregation respects species and the combined mass threshold',()=>{
+  const oldThreshold=groupMassThresholdKg;
+  try{
+    groupMassThresholdKg=10;
+    const makeGroup=(id,speciesId,massKg,groupSize,x)=>({id,speciesId,bodyParts:DEFAULTS.bodyParts,x,y:10,h:0,groupSize,massKg,maxMassKg:massKg,energyKcal:100,eggInvestmentKcal:0,hitPoints:5,swimmingSpeed:1,diet:0.5,bodyParts:DEFAULTS.bodyParts,agility:1,damage:1,aggressiveness:1,birthMassFraction:0.1,averageEggs:1,gestationYears:1000,gen:1,ageYears:1,lifespanYears:1000,ancestors:[],gestationYearsElapsed:-1});
+    const a=makeGroup(91,5,3,2,10),b=makeGroup(92,5,4,1,11),differentSpecies=makeGroup(93,6,1,1,10.5),overThreshold=makeGroup(94,5,5,1,10.5),egg={parentAnimal:b},before=[a,b,differentSpecies,overThreshold];
+    const initialMembers=before.reduce((sum,group)=>sum+animalGroupSize(group),0),initialMass=before.reduce((sum,group)=>sum+group.massKg,0),initialEnergy=before.reduce((sum,group)=>sum+group.energyKcal,0);
+    differentSpecies.target=b;differentSpecies.foodTarget=b;eggs.push(egg);
+    const result=mergeAnimalGroupsOnContact(before);
+    equal(result.length,3);
+    equal(result[0].groupSize,3);
+    near(result[0].massKg,7);
+    equal(result.reduce((sum,group)=>sum+animalGroupSize(group),0),initialMembers);
+    near(result.reduce((sum,group)=>sum+group.massKg,0),initialMass);
+    near(result.reduce((sum,group)=>sum+group.energyKcal,0),initialEnergy);
+    near(result[0].energyKcal,200);
+    equal(result.some(group=>group.id===93),true);
+    equal(result.some(group=>group.id===94),true);
+    equal(differentSpecies.target,a);
+    equal(differentSpecies.foodTarget,a);
+    equal(egg.parentAnimal,a);
+  }finally{
+    eggs.pop();
+    groupMassThresholdKg=oldThreshold;
+  }
+});
+test('contact aggregation skips half-threshold groups and starvation cooldowns',()=>{
+  const oldThreshold=groupMassThresholdKg;
+  try{
+    groupMassThresholdKg=10;
+    const makeGroup=(id,massKg,cooldown=0)=>({id,speciesId:1,bodyParts:DEFAULTS.bodyParts,x:10,y:10,h:0,groupSize:1,massKg,maxMassKg:massKg,energyKcal:100,eggInvestmentKcal:0,ancestors:[],gestationYearsElapsed:-1,starvationSplitCooldownYears:cooldown});
+    for(const [first,second] of [[5,1],[1,5],[5,5],[6,1]]){
+      equal(mergeAnimalGroupsOnContact([makeGroup(1,first),makeGroup(2,second)]).length,2);
+    }
+    for(const cooldowns of [[1,0],[0,1],[1,1]]){
+      equal(mergeAnimalGroupsOnContact([makeGroup(1,1,cooldowns[0]),makeGroup(2,1,cooldowns[1])]).length,2);
+    }
+    const ineligible=[makeGroup(1,5),makeGroup(2,1,1)],originalQuery=forEachGridCandidate;
+    buildAnimalGrid(ineligible);
+    let queries=0;
+    forEachGridCandidate=(...args)=>{queries++;return originalQuery(...args)};
+    try{mergeAnimalGroupsOnContact(ineligible,true)}finally{forEachGridCandidate=originalQuery}
+    equal(queries,0);
+    const split=starvationSplitFixture(4);
+    split.speciesId=1;split.h=0;split.bodyParts=DEFAULTS.bodyParts;
+    const siblings=splitStarvingAnimalGroups([split]);
+    siblings[0].x=siblings[1].x=10;siblings[0].y=siblings[1].y=10;
+    equal(mergeAnimalGroupsOnContact(siblings).length,2);
+    for(const sibling of siblings)advanceStarvationSplitCooldown(sibling,STARVATION_SPLIT_COOLDOWN_YEARS);
+    equal(mergeAnimalGroupsOnContact(siblings).length,1);
+    const groups=[makeGroup(1,3),makeGroup(2,3),makeGroup(3,1)];
+    equal(mergeAnimalGroupsOnContact(groups).length,2);
+    near(groups[0].massKg,6);
+  }finally{
+    groupMassThresholdKg=oldThreshold;
+  }
+});
+test('active introduction cohorts merge only together and retain protection when split',()=>{
+  const oldThreshold=groupMassThresholdKg,oldYears=simulationYears;
+  try{
+    groupMassThresholdKg=10;simulationYears=100;
+    const cohort={protectedUntilYear:5100},otherCohort={protectedUntilYear:5100};
+    const makeGroup=(id,introduction)=>({id,speciesId:1,bodyParts:DEFAULTS.bodyParts,x:10,y:10,h:0,groupSize:1,massKg:1,maxMassKg:1,energyKcal:100,eggInvestmentKcal:0,ancestors:[],gestationYearsElapsed:-1,introduction});
+    const a=makeGroup(1,cohort),b=makeGroup(2,undefined),c=makeGroup(3,cohort),d=makeGroup(4,otherCohort);
+    const merged=mergeAnimalGroupsOnContact([a,b,c,d]);
+    equal(merged.length,3);equal(a.groupSize,2);equal(a.introduction,cohort);
+    const sibling=splitAnimalGroupOnce(a);
+    equal(sibling.introduction,cohort);
+    equal(canHuntAnimal(a,sibling,simulationYears),false);
+    a.x=b.x=10;a.y=b.y=10;
+    simulationYears=5100;
+    equal(mergeAnimalGroupsOnContact([a,b]).length,1);
+  }finally{groupMassThresholdKg=oldThreshold;simulationYears=oldYears}
+});
+test('multiple merges redirect animal and egg references to their survivors',()=>{
+  const oldThreshold=groupMassThresholdKg,oldEggs=eggs,oldSel=sel,oldSelType=selType,oldFollow=lastFollowSelection,oldFollowType=lastFollowSelectionType,originalShowInfo=showInfo;
+  try{
+    groupMassThresholdKg=10;
+    const makeGroup=(id,speciesId,x)=>({id,speciesId,bodyParts:DEFAULTS.bodyParts,x,y:10,h:0,groupSize:1,massKg:1,maxMassKg:1,energyKcal:100,eggInvestmentKcal:0,ancestors:[],gestationYearsElapsed:-1});
+    const a=makeGroup(1,1,10),b=makeGroup(2,1,10),c=makeGroup(3,1,10),observer=makeGroup(4,2,10);
+    a.target=b;a.foodTarget=c;observer.target=b;observer.foodTarget=c;
+    sel=b;lastFollowSelection=c;
+    let infoUpdates=0;showInfo=()=>{infoUpdates++};
+    eggs=[{parentAnimal:b},{parentAnimal:c}];
+    const result=mergeAnimalGroupsOnContact([a,b,c,observer]);
+    equal(result.length,2);
+    equal(a.groupSize,3);
+    equal(a.target,null);equal(a.foodTarget,null);
+    equal(observer.target,a);equal(observer.foodTarget,a);
+    equal(eggs[0].parentAnimal,a);equal(eggs[1].parentAnimal,a);
+    equal(sel,a);equal(selType,'animal');equal(lastFollowSelection,a);equal(lastFollowSelectionType,'animal');equal(infoUpdates,1);
+  }finally{
+    groupMassThresholdKg=oldThreshold;eggs=oldEggs;sel=oldSel;selType=oldSelType;lastFollowSelection=oldFollow;lastFollowSelectionType=oldFollowType;showInfo=originalShowInfo;
+  }
+});
+test('animal grid tracks swapped slots, moved animals, and copied split fields',()=>{
+  const a={x:1,y:1,massKg:1,maxMassKg:1},b={x:2,y:2,massKg:1,maxMassKg:1};
+  buildAnimalGrid([a,b]);
+  const sibling={...a,x:90};
+  equal(animalIsInGrid(sibling),false);
+  removeAnimalFromGrid(a);
+  equal(animalIsInGrid(b),true);
+  equal(b._animalCellSlot,0);
+  b.x=80;updateAnimalGridPosition(b);
+  addAnimalToGrid(sibling,1);
+  equal(collectGrid(animalGrid,80,2,0).includes(b),true);
+  equal(collectGrid(animalGrid,90,1,0).includes(sibling),true);
+  buildAnimalGrid([sibling]);
+  equal(animalIsInGrid(b),false);
+  equal(animalIsInGrid(sibling),true);
+});
+test('sparse grid reset clears touched cells, including cells emptied and reused',()=>{
+  let source=reuseGrid([]);
+  const first=gridCellForInsert(source,0),second=gridCellForInsert(source,1);
+  first.push({id:1});second.push({id:2});
+  first.pop();gridCellForInsert(source,0).push({id:3});
+  equal(source._activeCells.length,2);
+  source=reuseGrid(source);
+  equal(first.length,0);equal(second.length,0);
+  equal(source[2],undefined);
+  gridCellForInsert(source,0).push({id:4});
+  equal(collectGrid(source,1,1,0).map(item=>item.id).join(','),'4');
+  reuseGrid(source);
+  equal(collectGrid(source,1,1,0).length,0);
+});
+test('direct grid iteration supports early exit and nested queries',()=>{
+  const cells=Array.from({length:GW*GH},()=>[]);
+  cells[0].push({id:1},{id:2});cells[1].push({id:3});
+  const visited=[];
+  forEachGridCandidate(cells,40,1,40,item=>{
+    visited.push(item.id);
+    if(item.id===1)equal(collectGrid(cells,41,1,0)[0].id,3);
+    if(item.id===2)return false;
+  });
+  equal(visited.join(','),'1,2');
+});
+test('direct grid existence queries preserve cell order and short-circuit',()=>{
+  const cells=Array.from({length:GW*GH},()=>[]),first={id:1},second={id:2};
+  cells[0].push(first);cells[1].push(second);
+  const visited=[];
+  equal(gridSome(cells,40,1,40,item=>{visited.push(item.id);return item===first}),true);
+  equal(visited.join(','),'1');
+  equal(gridSome(cells,40,1,40,item=>item.id===3),false);
+  equal(gridSome(cells,-100,-100,0,()=>true),false);
+});
+test('seabed point lookup agrees with the grid query at cell and world boundaries',()=>{
+  const oldRocks=rocks,oldRockGrid=rockGrid;
+  try{
+    rocks=[{x:40,y:40,rx:25,rz:25,h:5,a:0}];rockGrid=[];buildRockGrid();
+    for(const [x,y] of [[40,40],[39.9,40],[0,0],[-0.1,40],[W,40]]){
+      let expected=seabedUndulationHeight(x,y);
+      for(const r of rocksNear(x,y,0)){
+        const dx=x-r.x,dy=y-r.y,co=Math.cos(r.a),si=Math.sin(r.a);
+        const lx=(co*dx-si*dy)/r.rx,lz=(si*dx+co*dy)/r.rz,d2=lx*lx+lz*lz;
+        if(d2<1)expected=Math.max(expected,seabedUndulationHeight(r.x,r.y)+r.h*Math.sqrt(1-d2));
+      }
+      near(seabedHeight(x,y),expected);
+    }
+  }finally{rocks=oldRocks;rockGrid=oldRockGrid}
+});
+test('baked seabed stays within 0.018 meters of the exact undulation',()=>{
+  const oldMap=seabedHeightmap,oldWidth=seabedMapWidth,oldHeight=seabedMapHeight,oldWorldWidth=seabedMapWorldWidth,oldWorldHeight=seabedMapWorldHeight,oldMapFlatness=seabedMapFlatness,oldFlatness=seabedFlatness;
+  try{
+    for(const flatness of [0,10,100]){
+      seabedFlatness=flatness;buildSeabedHeightmap();
+      for(let i=0;i<20000;i++){
+        const x=(i*137.123)%W,y=(i*73.731)%H;
+        if(Math.abs(bakedSeabedUndulationHeight(x,y)-seabedUndulationHeight(x,y))>0.018)throw new Error(`Height error exceeds 0.018 m at ${x}, ${y}`);
+      }
+      near(bakedSeabedUndulationHeight(-1,20),seabedUndulationHeight(-1,20));
+      near(bakedSeabedUndulationHeight(W,H),seabedUndulationHeight(W,H));
+    }
+    seabedFlatness=5;
+    near(bakedSeabedUndulationHeight(123,456),seabedUndulationHeight(123,456));
+  }finally{
+    seabedHeightmap=oldMap;seabedMapWidth=oldWidth;seabedMapHeight=oldHeight;seabedMapWorldWidth=oldWorldWidth;seabedMapWorldHeight=oldWorldHeight;seabedMapFlatness=oldMapFlatness;seabedFlatness=oldFlatness;
+  }
+});
+test('rock queries return each multi-cell footprint once',()=>{
+  const oldRocks=rocks,oldRockGrid=rockGrid;
+  try{
+    const rock={x:80,y:80,rx:70,rz:30,h:5,a:0.3};
+    rocks=[rock];rockGrid=[];buildRockGrid();
+    const candidates=rocksNear(80,80,100);
+    equal(candidates.length,1);
+    equal(candidates[0],rock);
+    equal(rocksNear(80,80,0),rockGrid[spatialCellIndex(80,80)]);
+    near(rock._rockBaseHeight,seabedUndulationHeight(rock.x,rock.y));
+    rocks=[];buildRockGrid();
+    equal(rocksNear(80,80,100).length,0);
+  }finally{rocks=oldRocks;rockGrid=oldRockGrid}
+});
+test('baked seabed preserves analytic rock surfaces and bounded total height error',()=>{
+  const oldRocks=rocks,oldRockGrid=rockGrid,oldMap=seabedHeightmap,oldWidth=seabedMapWidth,oldHeight=seabedMapHeight,oldWorldWidth=seabedMapWorldWidth,oldWorldHeight=seabedMapWorldHeight,oldMapFlatness=seabedMapFlatness;
+  try{
+    rocks=[{x:100,y:100,rx:35,rz:18,h:30,a:0.4},{x:120,y:105,rx:20,rz:30,h:12,a:1.2}];rockGrid=[];buildRockGrid();buildSeabedHeightmap();
+    for(let i=0;i<10000;i++){
+      const x=50+(i*7.123)%120,y=50+(i*3.731)%120;
+      let exact=seabedUndulationHeight(x,y);
+      for(const r of rocksNear(x,y,0)){
+        const dx=x-r.x,dy=y-r.y,co=Math.cos(r.a),si=Math.sin(r.a);
+        const lx=(co*dx-si*dy)/r.rx,lz=(si*dx+co*dy)/r.rz,d2=lx*lx+lz*lz;
+        if(d2<1)exact=Math.max(exact,seabedUndulationHeight(r.x,r.y)+r.h*Math.sqrt(1-d2));
+      }
+      if(Math.abs(seabedHeight(x,y)-exact)>0.018)throw new Error(`Rock height error exceeds 0.018 m at ${x}, ${y}`);
+    }
+  }finally{
+    rocks=oldRocks;rockGrid=oldRockGrid;seabedHeightmap=oldMap;seabedMapWidth=oldWidth;seabedMapHeight=oldHeight;seabedMapWorldWidth=oldWorldWidth;seabedMapWorldHeight=oldWorldHeight;seabedMapFlatness=oldMapFlatness;
+  }
+});
+test('thinking slots distribute searches and preserve small-population frequency',()=>{
+  equal(animalThinkingSlots(30),1);
+  equal(animalThinkingSlots(300),3);
+  equal(animalThinkingSlots(3000),20);
+  const slots=animalThinkingSlots(300);
+  for(let id=1;id<=9;id++){
+    let turns=0;
+    for(let step=1;step<=slots;step++)if((step+id)%slots===0)turns++;
+    equal(turns,1);
+  }
 });
 test('group collision radii use each animal member size',()=>{
   const member={massKg:5,groupSize:1},group={massKg:20,groupSize:4};
@@ -67,6 +827,27 @@ test('group collision radii use each animal member size',()=>{
 });
 test('a group reserve includes one base reserve per member',()=>{
   near(energyReserveKcal({groupSize:4,massKg:20}),4*ENERGY_BASE_KCAL+20*ENERGY_PER_KG_KCAL);
+});
+test('starving groups split once into two while conserving mass and energy',()=>{
+  const group=starvationSplitFixture(),mass=group.massKg,energy=group.energyKcal,split=splitStarvingAnimalGroups([group]);
+  equal(split.length,2);
+  equal(split[0].groupSize,2);
+  equal(split[1].groupSize,2);
+  near(split.reduce((sum,animal)=>sum+animal.massKg,0),mass);
+  near(split.reduce((sum,animal)=>sum+animal.energyKcal,0),energy);
+  equal(split.every(animal=>animal.starvationSplitCooldownYears===STARVATION_SPLIT_COOLDOWN_YEARS),true);
+});
+test('starvation splits respect the energy threshold and skip singletons',()=>{
+  equal(splitStarvingAnimalGroups([starvationSplitFixture(4,STARVATION_SPLIT_ENERGY_FRACTION+0.001)]).length,1);
+  equal(splitStarvingAnimalGroups([starvationSplitFixture(1)]).length,1);
+});
+test('starvation split cooldown expires in simulation years',()=>{
+  const group=starvationSplitFixture(4,STARVATION_SPLIT_ENERGY_FRACTION,STARVATION_SPLIT_COOLDOWN_YEARS);
+  advanceStarvationSplitCooldown(group,STARVATION_SPLIT_COOLDOWN_YEARS-1);
+  equal(splitStarvingAnimalGroups([group]).length,1);
+  advanceStarvationSplitCooldown(group,1);
+  equal(group.starvationSplitCooldownYears,0);
+  equal(splitStarvingAnimalGroups([group]).length,2);
 });
 test('descendants are compared only with their parent species holotype',()=>{
   const root={id:1,parentSpeciesId:null,holotypeProfile:[0]};
@@ -87,12 +868,171 @@ test('a species profile is reassigned only when nearer the new holotype',()=>{
   equal(isProfileCloserTo([0],[0.2],[0]),false);
   equal(isProfileCloserTo([0.1],[0.2],[0]),false);
 });
+test('larger and smaller species have weighted major and minor epithets',()=>{
+  const reference={maxMassKg:1,swimmingSpeed:1,aggressiveness:1},larger=speciesEpithetWeights({...reference,maxMassKg:2},reference),smaller=speciesEpithetWeights({...reference,maxMassKg:0.5},reference);
+  const weight=(choices,epithet)=>choices.find(choice=>choice.epithet===epithet).weight;
+  equal(weight(larger,'major')>weight(larger,'minor'),true);
+  equal(weight(smaller,'minor')>weight(smaller,'major'),true);
+});
+test('epithet weights use the genus founding holotype',()=>{
+  const oldSpecies=species,oldRandom=Math.random;
+  try{
+    const genus={id:1,name:'Test',grammaticalGender:'masculine',grammaticalNumber:'singular',foundingHolotype:{maxMassKg:1,swimmingSpeed:1,aggressiveness:1}};
+    species=[{genusId:genus.id,name:'Test primus',holotype:{maxMassKg:2,swimmingSpeed:1,aggressiveness:1}}];
+    Math.random=()=>0.28;
+    equal(makeSpeciesName(genus,{maxMassKg:1.5,swimmingSpeed:1,aggressiveness:1}),'Test major');
+  }finally{
+    species=oldSpecies;Math.random=oldRandom;
+  }
+});
+test('epithet table formats words for genus gender and number',()=>{
+  const oldSpecies=species;
+  try{
+    species=[];
+    equal(makeSpeciesName({name:'Aquae',grammaticalGender:'feminine',grammaticalNumber:'plural'},{}),'Aquae primae');
+    equal(SPECIES_EPITHET_TABLE.every(entry=>Number.isFinite(entry.weight)&&['masculine','feminine','neuter'].every(gender=>['singular','plural'].every(number=>typeof entry.forms[gender][number]==='string'&&entry.forms[gender][number].length>0))),true);
+    equal(GENUS_NAME_TABLE.every(entry=>entry.pluralName&&['masculine','feminine','neuter'].includes(entry.grammaticalGender)&&['singular','plural'].includes(entry.grammaticalNumber)&&Number.isFinite(entry.weight)),true);
+  }finally{species=oldSpecies}
+});
+test('faster and more aggressive species have weighted matching epithets',()=>{
+  const reference={maxMassKg:1,swimmingSpeed:1,aggressiveness:1},traits={...reference,swimmingSpeed:2,aggressiveness:2};
+  const choices=speciesEpithetWeights(traits,reference),weight=epithet=>choices.find(choice=>choice.epithet===epithet).weight;
+  equal(weight('velox')>1,true);
+  equal(weight('ferox')>1,true);
+});
+test('the first species uses the configured founding name',()=>{
+  const oldSpecies=species,oldGenera=genera,oldCs=cs,oldSpeciesId=speciesIdCounter,oldGenusId=genusIdCounter;
+  try{
+    species=[];genera=[];cs=[];speciesIdCounter=0;genusIdCounter=0;
+    const first=classifySpecies({swimmingSpeed:0.1,massKg:1,maxMassKg:1,diet:0.1,bodyParts:DEFAULTS.bodyParts,agility:1,damage:2,aggressiveness:1,birthMassFraction:0.1,averageEggs:1,gestationYears:1000,groupSize:1});
+    equal(genera[0].name,FOUNDING_GENUS_NAME);
+    equal(first.name,`${FOUNDING_GENUS_NAME} ${FOUNDING_SPECIES_EPITHET}`);
+  }finally{
+    species=oldSpecies;genera=oldGenera;cs=oldCs;speciesIdCounter=oldSpeciesId;genusIdCounter=oldGenusId;
+  }
+});
+test('designed species are force-created without reclassifying their parent lineage',()=>{
+  const oldSpecies=species,oldGenera=genera,oldCs=cs,oldSpeciesId=speciesIdCounter,oldGenusId=genusIdCounter;
+  const makeAnimal=()=>({swimmingSpeed:0.1,massKg:1,maxMassKg:1,diet:0.1,bodyParts:DEFAULTS.bodyParts,agility:1,damage:2,aggressiveness:1,birthMassFraction:0.1,averageEggs:1,gestationYears:1000,groupSize:1});
+  try{
+    species=[];genera=[];cs=[];speciesIdCounter=0;genusIdCounter=0;
+    const founder=classifySpecies(makeAnimal());
+    const existingAnimal={...makeAnimal(),speciesId:founder.id};
+    cs.push(existingAnimal);
+    const designedAnimal=makeAnimal(),designedSpecies=classifySpecies(designedAnimal,null,true);
+    equal(species.length,2);
+    equal(designedAnimal.speciesId,designedSpecies.id);
+    equal(designedSpecies.parentSpeciesId,founder.id);
+    equal(designedSpecies.genusId,founder.genusId);
+    equal(existingAnimal.speciesId,founder.id);
+  }finally{
+    species=oldSpecies;genera=oldGenera;cs=oldCs;speciesIdCounter=oldSpeciesId;genusIdCounter=oldGenusId;
+  }
+});
+test('designed species profiles stay within supported genetic ranges',()=>{
+  const profile={massKg:DEFAULTS.massKg,diet:DEFAULTS.diet,bodyParts:DEFAULTS.bodyParts,damage:DEFAULTS.damage,aggressiveness:DEFAULTS.aggressiveness,birthMassFraction:DEFAULTS.birthMassFraction,averageEggs:DEFAULTS.averageEggs,gestationYears:DEFAULTS.gestationYears};
+  validateDesignedSpeciesProfile(profile);
+  let rejected=false;
+  try{validateDesignedSpeciesProfile({...profile,massKg:R.massKg[0]-0.01})}catch(error){rejected=error.message.includes('massKg')}
+  equal(rejected,true);
+});
+test('species share a genus until they exceed its founding holotype distance',()=>{
+  const oldSpecies=species,oldGenera=genera,oldCs=cs,oldSpeciesId=speciesIdCounter,oldGenusId=genusIdCounter;
+  const makeAnimal=swimmingSpeed=>({swimmingSpeed,massKg:1,maxMassKg:1,diet:0.1,bodyParts:DEFAULTS.bodyParts,agility:1,damage:2,aggressiveness:1,birthMassFraction:0.1,averageEggs:1,gestationYears:1000,groupSize:1});
+  try{
+    species=[];genera=[];cs=[];speciesIdCounter=0;genusIdCounter=0;
+    const founder=makeAnimal(0.1),foundingSpecies=classifySpecies(founder);
+    const nearby=makeAnimal(0.1+0.15*(R.swimmingSpeed[1]-R.swimmingSpeed[0]));
+    const relatedSpecies=classifySpecies(nearby,foundingSpecies.id);
+    equal(relatedSpecies.genusId,foundingSpecies.genusId);
+    const distant={...makeAnimal(R.swimmingSpeed[1]),maxMassKg:R.massKg[1],diet:1,bodyParts:eyesAt(1),agility:R.agility[1],damage:R.damage[1],aggressiveness:R.aggressiveness[1],birthMassFraction:R.birthMassFraction[1],averageEggs:R.averageEggs[1],gestationYears:R.gestationYears[1]};
+    const newGenusSpecies=classifySpecies(distant,foundingSpecies.id);
+    equal(newGenusSpecies.genusId===foundingSpecies.genusId,false);
+    equal(genera.find(genus=>genus.id===newGenusSpecies.genusId).foundingSpeciesId,newGenusSpecies.id);
+  }finally{
+    species=oldSpecies;genera=oldGenera;cs=oldCs;speciesIdCounter=oldSpeciesId;genusIdCounter=oldGenusId;
+  }
+});
+test('genus names are unique until exhausted and duplicate clades use matching suffixes',()=>{
+  const oldGenera=genera,oldRandom=Math.random;
+  try{
+    Math.random=()=>0;
+    equal(new Set(GENUS_NAME_TABLE.map(entry=>entry.name)).size,GENUS_NAME_TABLE.length);
+    equal(new Set(GENUS_NAME_TABLE.map(entry=>entry.pluralName)).size,GENUS_NAME_TABLE.length);
+    genera=[{name:FOUNDING_GENUS_NAME}];
+    equal(makeGenusName().name,GENUS_NAME_TABLE[1].name);
+    genera=GENUS_NAME_TABLE.map(entry=>({name:entry.name}));
+    const duplicate=makeGenusName(),suffix=` ${GENUS_NAME_TABLE.length+1}`;
+    equal(duplicate.name,FOUNDING_GENUS_NAME+suffix);
+    equal(duplicate.pluralName,GENUS_NAME_TABLE[0].pluralName+suffix);
+  }finally{genera=oldGenera;Math.random=oldRandom}
+});
+test('clades accumulate across new genera and survive a return to ancestral traits',()=>{
+  const oldSpecies=species,oldGenera=genera,oldCs=cs,oldSpeciesId=speciesIdCounter,oldGenusId=genusIdCounter;
+  const base={swimmingSpeed:0.1,massKg:1,maxMassKg:1,diet:0.1,bodyParts:DEFAULTS.bodyParts,agility:1,damage:2,aggressiveness:1,birthMassFraction:0.1,averageEggs:1,gestationYears:1000,groupSize:1};
+  const distant={...base,swimmingSpeed:R.swimmingSpeed[1],maxMassKg:R.massKg[1],diet:1,bodyParts:eyesAt(1),agility:R.agility[1],damage:R.damage[1],aggressiveness:R.aggressiveness[1],birthMassFraction:R.birthMassFraction[1],averageEggs:R.averageEggs[1],gestationYears:R.gestationYears[1]};
+  try{
+    species=[];genera=[];cs=[];speciesIdCounter=0;genusIdCounter=0;
+    const root=classifySpecies({...base}),branch=classifySpecies({...distant},root.id);
+    const returned=classifySpecies({...base},branch.id),unchanged=classifySpecies({...base},returned.id);
+    const names=cladesForGenus(returned.genusId);
+    equal(unchanged.id,returned.id);
+    equal(new Set([root.genusId,branch.genusId,returned.genusId]).size,3);
+    equal(genera.find(genus=>genus.id===branch.genusId).foundingSpeciesId,branch.id);
+    equal(names.join('|'),[returned,branch,root].map(item=>genera.find(genus=>genus.id===item.genusId).pluralName).join('|'));
+    equal(cladesForGenus(root.genusId).length,1);
+    const sibling=classifySpecies({...distant},root.id);
+    equal(cladesForGenus(sibling.genusId).includes(genera.find(genus=>genus.id===branch.genusId).pluralName),false);
+  }finally{
+    species=oldSpecies;genera=oldGenera;cs=oldCs;speciesIdCounter=oldSpeciesId;genusIdCounter=oldGenusId;
+  }
+});
+test('eggs retain a newly classified parent genus clade',()=>{
+  const oldSpecies=species,oldGenera=genera,oldCs=cs,oldEggs=eggs,oldSpeciesId=speciesIdCounter,oldGenusId=genusIdCounter;
+  const base={swimmingSpeed:0.1,massKg:1,maxMassKg:1,diet:0.1,bodyParts:DEFAULTS.bodyParts,agility:1,damage:2,aggressiveness:1,birthMassFraction:0.1,averageEggs:1,gestationYears:1000,groupSize:1};
+  const distant={...base,swimmingSpeed:R.swimmingSpeed[1],maxMassKg:R.massKg[1],diet:1,bodyParts:eyesAt(1),agility:R.agility[1],damage:R.damage[1],aggressiveness:R.aggressiveness[1],birthMassFraction:R.birthMassFraction[1],averageEggs:R.averageEggs[1],gestationYears:R.gestationYears[1]};
+  try{
+    species=[];genera=[];cs=[];eggs=[];speciesIdCounter=0;genusIdCounter=0;
+    const root=classifySpecies({...base}),parent={...distant,speciesId:root.id},other={...base,speciesId:root.id};
+    cs=[parent,other];eggs=[{parentAnimal:parent,parentSpeciesId:root.id},{parentAnimal:other,parentSpeciesId:root.id}];
+    const branch=classifySpecies({...distant},root.id);
+    equal(parent.speciesId,branch.id);equal(eggs[0].parentSpeciesId,branch.id);
+    equal(eggs[1].parentSpeciesId,root.id);
+    const hatchling=classifySpecies({...distant},eggs[0].parentSpeciesId);
+    equal(hatchling.id,branch.id);
+    equal(cladesForGenus(hatchling.genusId).length,2);
+  }finally{
+    species=oldSpecies;genera=oldGenera;cs=oldCs;eggs=oldEggs;speciesIdCounter=oldSpeciesId;genusIdCounter=oldGenusId;
+  }
+});
 test('scale ruler lengths use readable metric steps',()=>{
   near(niceScaleLength(0.13),0.1);
   near(niceScaleLength(0.75),0.5);
   near(niceScaleLength(1.3),1);
   near(niceScaleLength(8),5);
   near(niceScaleLength(18),10);
+  for(const length of [0.002,0.02,0.2,2,20,200]){
+    near(niceScaleLength(length),length);
+    near(niceScaleLength(length*1.1),length);
+    near(niceScaleLength(length*0.999),length/2);
+  }
+});
+test('simulation step targets food and charges crawlers less at the same speed',()=>{
+  const random=Math.random,bed=seabedHeight;
+  try{
+    Math.random=()=>0.5;seabedHeight=()=>0;
+    const parts={...defaultBodyParts(),tail:bodyPartNodeGene(BODY_PART_SLOTS.tail,'noTail')};
+    const crawler=mk(100,100,1,1,0.1,parts,0.1,0,false),swimmer=mk(150,100,1,1,0.1,parts,0.1,0,false);
+    crawler.energyKcal=swimmer.energyKcal=maxEnergyKcal(crawler)*0.8;
+    crawler.a=swimmer.a=0;swimmer.swimmingSpeed=0.05;
+    crawler.h=seabedOffset(crawler);swimmer.h=seabedOffset(swimmer);
+    cs=[crawler,swimmer];plants=[makeSeaweed(105,100,1)];phytoplankton=[];zooplankton=[];eggs=[];corpses=[];
+    step(1);
+    equal(crawler.dead,false);equal(swimmer.dead,false);
+    equal(crawler.x>100,true);equal(swimmer.x>150,true);equal(isOnSeabed(crawler),true);
+    const crawlCost=crawler.currentEnergyUsageBreakdownKcalPerYear.movement,swimCost=swimmer.currentEnergyUsageBreakdownKcalPerYear.movement;
+    equal(crawlCost>0,true);near(crawlCost,swimCost*0.5);
+  }finally{Math.random=random;seabedHeight=bed}
 });
 
 const failures=testResults.filter(result=>!result.passed);

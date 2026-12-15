@@ -25,26 +25,25 @@ const sphereG=new THREE.SphereGeometry(1,16,12),mouthG=new THREE.SphereGeometry(
 const tailG=new THREE.ConeGeometry(0.55,0.9,4);tailG.rotateZ(-Math.PI/2);tailG.translate(-0.45,0,0);tailG.scale(1,1.15,0.18);
 const finG=new THREE.ConeGeometry(0.28,0.55,3);finG.translate(0,0.275,0);finG.scale(1,1,0.2);
 const toothG=new THREE.ConeGeometry(1,1,5);
-const eyeG=new THREE.SphereGeometry(0.14,8,6),pupG=new THREE.SphereGeometry(0.075,6,5);
-const EYE=new THREE.Color(0xf4f4ee),PUP=new THREE.Color(0x101010),MOUTH=new THREE.Color(0x3a0d12),TOOTH=new THREE.Color(0xf6f1e4);
-const fishMat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
-const fishY=c=>2.5+animalMemberMassKg(c)*0.7;
+const MOUTH=new THREE.Color(0x3a0d12),TOOTH=new THREE.Color(0xf6f1e4);
+const fishMat=new THREE.MeshLambertMaterial({vertexColors:true,transparent:true,side:THREE.DoubleSide});
+const fishY=c=>2.5+animalLinearSize(c)*0.7;
 const M4=(x,y,z,sx,sy,sz,rx=0,ry=0,rz=0)=>new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,rz)),new THREE.Vector3(sx,sy,sz));
 const FLOCK_SPACING_SCALE=4,FLOCK_SPEED_SCALE=2.5,FLOCK_UPDATE_INTERVAL_SECONDS=1/30;
 const flockSpacingForScale=memberScale=>Math.max(0.2,memberScale*FLOCK_SPACING_SCALE*Math.min(1.5,Math.sqrt(Math.max(1,memberScale/0.8))));
 // merge coloured parts into one geometry so each fish costs only two draw calls
 function mergeGeos(parts){
   const pos=[],nor=[],col=[];
-  for(const [g0,m,c] of parts){
+  for(const [g0,m,c,opacity=1] of parts){
     const g=g0.index?g0.toNonIndexed():g0.clone();g.applyMatrix4(m);
     const p=g.attributes.position.array,nn=g.attributes.normal.array;
     for(let i=0;i<p.length;i++){pos.push(p[i]);nor.push(nn[i])}
-    for(let i=0;i<p.length/3;i++)col.push(c.r,c.g,c.b);
+    for(let i=0;i<p.length/3;i++)col.push(c.r,c.g,c.b,opacity);
   }
   const out=new THREE.BufferGeometry();
   out.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
   out.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));
-  out.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+  out.setAttribute('color',new THREE.Float32BufferAttribute(col,4));
   return out;
 }
 const corpseVisuals=new Map();
@@ -61,109 +60,121 @@ function composeVolumePreservingShapeAdjustments(adjustments){
   return scale;
 }
 function buildFish(c){
-  // Diet controls body color and mouth/tooth size. Vision changes the eyes,
-  // speed changes body length and the dorsal and caudal fins, and agility
-  // changes body height and pectoral fins.
+  // Diet controls body color and mouth size; other traits shape the body and fins.
   const d=c.diet,hue=150-d*145;
   const bc=new THREE.Color(`hsl(${Math.round(hue)},48%,${Math.round(52-d*8)}%)`),fc=new THREE.Color(`hsl(${Math.round((hue+25)%360)},62%,40%)`);
-  const visionNorm=(c.vision-R.vision[0])/(R.vision[1]-R.vision[0]),eyeScale=0.55+0.9*visionNorm,pupilScale=0.7+0.5*visionNorm;
-  const speedNorm=clamp((c.speed-R.speed[0])/(R.speed[1]-R.speed[0]),0,1),tailScale=0.65+0.7*speedNorm;
-  const agilityNorm=clamp((c.agility-R.agility[0])/(R.agility[1]-R.agility[0]),0,1),dorsalScale=0.55+1.15*speedNorm,pectoralScale=0.55+1.15*agilityNorm;
+  const damageNorm=clamp((c.damage-R.damage[0])/(R.damage[1]-R.damage[0]),0,1);
+  const speedNorm=clamp((c.swimmingSpeed-R.swimmingSpeed[0])/(R.swimmingSpeed[1]-R.swimmingSpeed[0]),0,1),tailScale=1;
+  const agilityNorm=clamp((c.agility-R.agility[0])/(R.agility[1]-R.agility[0]),0,1),dorsalScale=0.55+1.15*speedNorm;
   const bodyShape=composeVolumePreservingShapeAdjustments([
+    {axis:'length',factor:1.2,compensationWeights:{height:1,width:1}},
     {axis:'length',factor:0.8+0.4*speedNorm,compensationWeights:{height:1,width:1}},
     {axis:'height',factor:0.8+0.4*agilityNorm,compensationWeights:{length:1,width:2}}
   ]);
+  bodyShape.dorsalScale=dorsalScale;
   const parts=[[sphereG,M4(0,0,0,bodyShape.length,0.55*bodyShape.height,0.45*bodyShape.width),bc],
-    [finG,M4(-0.05*bodyShape.length,0.45*bodyShape.height,0,dorsalScale,dorsalScale,dorsalScale,0,0,0.4),fc],
-    [eyeG,M4(0.5*bodyShape.length,0.13*bodyShape.height,0.33*bodyShape.width,eyeScale,eyeScale,eyeScale),EYE],
-    [eyeG,M4(0.5*bodyShape.length,0.13*bodyShape.height,-0.33*bodyShape.width,eyeScale,eyeScale,eyeScale),EYE],
-    [pupG,M4(0.57*bodyShape.length,0.14*bodyShape.height,0.41*bodyShape.width,pupilScale,pupilScale,pupilScale),PUP],
-    [pupG,M4(0.57*bodyShape.length,0.14*bodyShape.height,-0.41*bodyShape.width,pupilScale,pupilScale,pupilScale),PUP],
     [mouthG,M4(0.93*bodyShape.length,0,0,0.1,0.05+0.08*d,0.16+0.12*d),MOUTH]];
-  for(const s of [-1,1])parts.push([finG,M4(0.2*bodyShape.length,-0.18*bodyShape.height,0.4*bodyShape.width*s,0.7*pectoralScale,0.7*pectoralScale,0.7*pectoralScale,s*1.2,0,0.5),fc]);
-  // teeth: none for grazers, short and blunt for omnivores, long and sharp for predators
-  const n=d<0.25?0:Math.round(2+d*5),len=0.12+0.42*d,rad=0.025+0.05*(1.2-d);
+  const n=Math.round(2+damageNorm*5),len=0.12+0.42*damageNorm,rad=0.02+0.04*damageNorm;
   for(let row=0;row<2;row++)for(let i=0;i<n;i++){
     const z=n>1?(i/(n-1)-0.5)*0.5:0;
     const toothY=(row?0.08:-0.08)+(row?-1:1)*len*0.5;
-    parts.push([toothG,M4(0.9-Math.abs(z)*0.3,toothY,z,rad,len,rad,row?Math.PI:0),TOOTH]);
+    parts.push([toothG,M4((0.9-Math.abs(z)*0.3)*bodyShape.length,toothY,z*bodyShape.width,rad,len,rad,row?Math.PI:0),TOOTH]);
   }
-  const geo=mergeGeos(parts),tg=mergeGeos([[tailG,M4(0,0,0,1,1,1),fc]]);
+  const tailParts=[];
+  for(const [id,slot] of Object.entries(BODY_PART_SLOTS))(slot.animated?tailParts:parts).push(...slot.render(c.bodyParts[id],bodyShape,M4,bc,fc));
+  const geo=mergeGeos(parts),tg=mergeGeos(tailParts);
   const fg=new THREE.Group(),tail=new THREE.Group();
   tail.position.x=-0.95*bodyShape.length;tail.scale.setScalar(tailScale);tail.add(new THREE.Mesh(tg,fishMat));
   fg.add(new THREE.Mesh(geo,fishMat),tail);
   fg.userData={tail,geos:[geo,tg],bodyLength:bodyShape.length,tailScale};
   return fg;
 }
-let speciesPreviewRenderer=null,speciesPreviewScene=null,speciesPreviewCamera=null,speciesPreviewFish=null,speciesPreviewHolotype=null,speciesPreviewAnimationFrame=0,speciesPreviewLastFrameAt=0;
-function renderSpeciesHolotype(holotype){
-  const host=$('species-holotype-model');
-  if(!host)return;
-  if(!speciesPreviewRenderer){
-    speciesPreviewRenderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
-    speciesPreviewRenderer.setClearColor(0x000000,0);
-    speciesPreviewScene=new THREE.Scene();
-    speciesPreviewScene.add(new THREE.HemisphereLight(0xdff9ff,0x8a7a50,1));
-    const light=new THREE.DirectionalLight(0xffffff,0.8);light.position.set(-3,5,4);speciesPreviewScene.add(light);
-    speciesPreviewCamera=new THREE.PerspectiveCamera(50,1,0.1,50);
-    speciesPreviewCamera.position.set(1.3,0.9,2.8);speciesPreviewCamera.lookAt(0,0,0);
-    speciesPreviewRenderer.domElement.setAttribute('role','img');
-    speciesPreviewRenderer.domElement.setAttribute('aria-label','Slowly rotating 3D model of the species holotype');
-    host.appendChild(speciesPreviewRenderer.domElement);
-  }
-  const changed=speciesPreviewHolotype!==holotype;
-  if(changed){
-    if(speciesPreviewFish){
-      speciesPreviewScene.remove(speciesPreviewFish);
-      speciesPreviewFish.userData.geos.forEach(geometry=>geometry.dispose());
-    }
-    speciesPreviewFish=buildFish(holotype);
-    speciesPreviewFish.scale.setScalar(ANIMAL_VISUAL_SCALE);
-    speciesPreviewFish.rotation.y=-0.12;
-    speciesPreviewScene.add(speciesPreviewFish);
-    speciesPreviewHolotype=holotype;
-  }
-  resizeSpeciesHolotypePreview(changed);
-  if(host.clientWidth&&host.clientHeight&&!speciesPreviewAnimationFrame)speciesPreviewAnimationFrame=requestAnimationFrame(animateSpeciesHolotypePreview);
+function createHolotypePreview(hostId,rulerId,labelId,ariaLabel){
+  return{host:$(hostId),ruler:$(rulerId),label:$(labelId),ariaLabel,renderer:null,scene:null,camera:null,fish:null,holotype:null,animationFrame:0,lastFrameAt:0};
 }
-function resizeSpeciesHolotypePreview(forceRender=false){
-  if(!speciesPreviewRenderer)return;
-  const host=$('species-holotype-model'),width=host.clientWidth,height=host.clientHeight;
+const speciesHolotypePreview=createHolotypePreview('species-holotype-model','species-scale-ruler','species-scale-label','Slowly rotating 3D model of the taxon holotype');
+const cladeHolotypePreview=createHolotypePreview('clade-holotype-model','clade-scale-ruler','clade-scale-label','Slowly rotating 3D model of the clade founding holotype');
+const designedSpeciesPreview=createHolotypePreview('design-species-model','design-species-scale-ruler','design-species-scale-label','Live model of the designed species');
+function renderSpeciesHolotype(holotype){
+  renderHolotypePreview(speciesHolotypePreview,holotype);
+}
+function renderDesignedSpeciesModel(profile){
+  renderHolotypePreview(designedSpeciesPreview,{...profile,maxMassKg:profile.massKg});
+}
+function renderHolotypePreview(preview,holotype){
+  const {host}=preview;
+  if(!host)return;
+  if(!preview.renderer){
+    preview.renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+    preview.renderer.setClearColor(0x000000,0);
+    preview.scene=new THREE.Scene();
+    preview.scene.add(new THREE.HemisphereLight(0xdff9ff,0x8a7a50,1));
+    const light=new THREE.DirectionalLight(0xffffff,0.8);light.position.set(-3,5,4);preview.scene.add(light);
+    preview.camera=new THREE.PerspectiveCamera(50,1,0.1,50);
+    preview.camera.position.set(1.82,1.26,3.92);preview.camera.lookAt(0,0,0);
+    preview.renderer.domElement.setAttribute('role','img');
+    preview.renderer.domElement.setAttribute('aria-label',preview.ariaLabel);
+    host.appendChild(preview.renderer.domElement);
+  }
+  const changed=preview.holotype!==holotype;
+  if(changed){
+    if(preview.fish){
+      preview.scene.remove(preview.fish);
+      preview.fish.userData.geos.forEach(geometry=>geometry.dispose());
+    }
+    preview.fish=buildFish(holotype);
+    preview.fish.scale.setScalar(ANIMAL_VISUAL_SCALE);
+    preview.fish.rotation.y=-0.12;
+    preview.scene.add(preview.fish);
+    preview.holotype=holotype;
+  }
+  resizeHolotypePreview(preview,changed);
+  if(host.clientWidth&&host.clientHeight&&!preview.animationFrame){
+    preview.animationFrame=requestAnimationFrame(time=>animateHolotypePreview(preview,time));
+  }
+}
+function resizeHolotypePreview(preview,forceRender=false){
+  if(!preview.renderer)return;
+  const {host}=preview,width=host.clientWidth,height=host.clientHeight;
   if(!width||!height)return;
   const pixelRatio=Math.min(devicePixelRatio||1,2),pixelWidth=Math.round(width*pixelRatio),pixelHeight=Math.round(height*pixelRatio);
-  if(!forceRender&&speciesPreviewRenderer.domElement.width===pixelWidth&&speciesPreviewRenderer.domElement.height===pixelHeight)return;
-  speciesPreviewRenderer.setPixelRatio(pixelRatio);
-  speciesPreviewRenderer.setSize(width,height,false);
-  speciesPreviewCamera.aspect=width/height;speciesPreviewCamera.updateProjectionMatrix();
-  speciesPreviewRenderer.render(speciesPreviewScene,speciesPreviewCamera);
-  updateSpeciesHolotypeRuler();
+  if(!forceRender&&preview.renderer.domElement.width===pixelWidth&&preview.renderer.domElement.height===pixelHeight)return;
+  preview.renderer.setPixelRatio(pixelRatio);
+  preview.renderer.setSize(width,height,false);
+  preview.camera.aspect=width/height;preview.camera.updateProjectionMatrix();
+  preview.renderer.render(preview.scene,preview.camera);
+  updateHolotypePreviewRuler(preview);
 }
-function updateSpeciesHolotypeRuler(){
-  const host=$('species-holotype-model'),ruler=$('species-scale-ruler'),label=$('species-scale-label');
-  if(!speciesPreviewHolotype||!host.clientWidth||!host.clientHeight)return;
-  const worldUnitsPerPixel=2*Math.tan(speciesPreviewCamera.fov*Math.PI/360)*speciesPreviewCamera.position.length()/host.clientHeight;
-  const metersPerPixel=worldUnitsPerPixel*speciesPreviewHolotype.maxMassKg;
+function updateHolotypePreviewRuler(preview){
+  const {host,ruler,label,holotype}=preview;
+  if(!holotype||!host.clientWidth||!host.clientHeight)return;
+  const worldUnitsPerPixel=2*Math.tan(preview.camera.fov*Math.PI/360)*preview.camera.position.length()/host.clientHeight;
+  const metersPerPixel=worldUnitsPerPixel*linearSizeFromMass(holotype.maxMassKg);
   const targetMeters=host.clientWidth*0.34*metersPerPixel,scaleMeters=niceScaleLength(targetMeters),barWidth=scaleMeters/metersPerPixel;
   const scaleText=scaleMeters<0.01?`${Number((scaleMeters*1000).toPrecision(3))} mm`:scaleMeters<1?`${Number((scaleMeters*100).toPrecision(3))} cm`:scaleMeters>=1000?`${Number((scaleMeters/1000).toPrecision(3))} km`:`${Number(scaleMeters.toPrecision(3))} m`;
   ruler.style.width=`${barWidth}px`;ruler.setAttribute('aria-label',`Scale ruler: ${scaleText}`);label.textContent=scaleText;
 }
-function animateSpeciesHolotypePreview(time){
-  speciesPreviewAnimationFrame=0;
-  const host=$('species-holotype-model'),bounds=host.getBoundingClientRect();
-  if(!speciesPreviewFish||!bounds.width||!bounds.height||bounds.bottom<=0||bounds.top>=innerHeight||bounds.right<=0||bounds.left>=innerWidth){
-    speciesPreviewLastFrameAt=0;
+function animateHolotypePreview(preview,time){
+  preview.animationFrame=0;
+  const {host}=preview,bounds=host.getBoundingClientRect();
+  if(!preview.fish||!bounds.width||!bounds.height||bounds.bottom<=0||bounds.top>=innerHeight||bounds.right<=0||bounds.left>=innerWidth){
+    preview.lastFrameAt=0;
     return;
   }
-  if(!speciesPreviewLastFrameAt)speciesPreviewLastFrameAt=time;
-  if(time-speciesPreviewLastFrameAt>=1000/24){
-    const elapsed=Math.min((time-speciesPreviewLastFrameAt)/1000,0.1);
-    speciesPreviewFish.rotation.y+=elapsed*0.12;
-    speciesPreviewLastFrameAt=time;
-    speciesPreviewRenderer.render(speciesPreviewScene,speciesPreviewCamera);
+  if(!preview.lastFrameAt)preview.lastFrameAt=time;
+  if(time-preview.lastFrameAt>=1000/24){
+    const elapsed=Math.min((time-preview.lastFrameAt)/1000,0.1);
+    preview.fish.rotation.y+=elapsed*0.12;
+    preview.lastFrameAt=time;
+    preview.renderer.render(preview.scene,preview.camera);
   }
-  speciesPreviewAnimationFrame=requestAnimationFrame(animateSpeciesHolotypePreview);
+  preview.animationFrame=requestAnimationFrame(nextTime=>animateHolotypePreview(preview,nextTime));
 }
-addEventListener('resize',resizeSpeciesHolotypePreview);
+addEventListener('resize',()=>{
+  resizeHolotypePreview(speciesHolotypePreview);
+  resizeHolotypePreview(cladeHolotypePreview);
+  resizeHolotypePreview(designedSpeciesPreview);
+});
 function createFlockMembers(count,radius,heading,speedLimit){
   const members=[];
   for(let i=0;i<count;i++){
@@ -177,59 +188,161 @@ function createFlockMembers(count,radius,heading,speedLimit){
   }
   return members;
 }
-function createFishVisual(c){
-  const memberCount=Math.max(1,Math.floor(c.groupSize||1)),template=buildFish(c);
-  if(memberCount===1){
-    template.memberCount=1;
-    scene.add(template);
-    return template;
+const singletonFishBatches=new Map();
+function makeSingletonFishBatch(c){
+  const key=[c.swimmingSpeed,c.diet,bodyPartKey(c.bodyParts),c.agility,c.damage].join('|');
+  let batch=singletonFishBatches.get(key);
+  if(batch){batch.references++;return batch}
+  const template=buildFish(c),geos=template.userData.geos;
+  batch={key,geos,bodyLength:template.userData.bodyLength,tailScale:template.userData.tailScale,references:1,visuals:new Set(),capacity:1,visibleCount:0};
+  batch.bodyMesh=new THREE.InstancedMesh(geos[0],fishMat,1);
+  batch.tailMesh=new THREE.InstancedMesh(geos[1],fishMat,1);
+  batch.bodyMesh.frustumCulled=false;batch.tailMesh.frustumCulled=false;
+  batch.bodyMesh.count=0;batch.tailMesh.count=0;
+  singletonFishBatches.set(key,batch);
+  return batch;
+}
+function beginSingletonFishFrame(){
+  for(const batch of singletonFishBatches.values())batch.visibleCount=0;
+}
+function appendSingletonFish(visual){
+  const batch=visual.userData.fishBatch;
+  if(batch.references<2)return;
+  const index=batch.visibleCount++;
+  if(index>=batch.capacity){
+    const body=batch.bodyMesh,tail=batch.tailMesh,capacity=batch.capacity*2;
+    batch.bodyMesh=new THREE.InstancedMesh(batch.geos[0],fishMat,capacity);
+    batch.tailMesh=new THREE.InstancedMesh(batch.geos[1],fishMat,capacity);
+    batch.bodyMesh.frustumCulled=false;batch.tailMesh.frustumCulled=false;
+    batch.bodyMesh.instanceMatrix.array.set(body.instanceMatrix.array);
+    batch.tailMesh.instanceMatrix.array.set(tail.instanceMatrix.array);
+    scene.remove(body,tail);body.dispose();tail.dispose();
+    scene.add(batch.bodyMesh,batch.tailMesh);batch.capacity=capacity;
   }
-  const memberScale=animalMemberMassKg(c)*c.visualScale,spacing=flockSpacingForScale(memberScale),radius=Math.max(spacing*0.9,spacing*Math.sqrt(memberCount)*0.65);
+  visual.updateMatrixWorld(true);
+  batch.bodyMesh.setMatrixAt(index,visual.children[0].matrixWorld);
+  batch.tailMesh.setMatrixAt(index,visual.userData.tail.children[0].matrixWorld);
+}
+function endSingletonFishFrame(){
+  for(const batch of singletonFishBatches.values()){
+    if(batch.references<2)continue;
+    batch.bodyMesh.count=batch.tailMesh.count=batch.visibleCount;
+    if(batch.visibleCount){batch.bodyMesh.instanceMatrix.needsUpdate=true;batch.tailMesh.instanceMatrix.needsUpdate=true}
+  }
+}
+function createFishVisual(c){
+  const memberCount=Math.max(1,Math.floor(c.groupSize||1));
+  if(memberCount===1){
+    const batch=makeSingletonFishBatch(c),visual=new THREE.Group(),tail=new THREE.Group();
+    tail.position.x=-0.95*batch.bodyLength;tail.scale.setScalar(batch.tailScale);
+    tail.add(new THREE.Mesh(batch.geos[1],fishMat));
+    visual.add(new THREE.Mesh(batch.geos[0],fishMat),tail);
+    visual.userData={tail,geos:batch.geos,fishBatch:batch};visual.memberCount=1;visual.bodyParts=c.bodyParts;
+    batch.visuals.add(visual);
+    if(batch.references===1)scene.add(visual);
+    else if(batch.references===2){
+      for(const member of batch.visuals)scene.remove(member);
+      scene.add(batch.bodyMesh,batch.tailMesh);
+    }
+    return visual;
+  }
+  const template=buildFish(c);
+  const memberScale=linearSizeFromMass(animalMemberMassKg(c))*c.visualScale,spacing=flockSpacingForScale(memberScale),radius=Math.max(spacing*0.9,spacing*Math.sqrt(memberCount)*0.65);
   const speedLimit=Math.max(0.2,memberScale*FLOCK_SPEED_SCALE);
   const members=createFlockMembers(memberCount,radius,c.a,speedLimit);
-  const bodyMesh=new THREE.InstancedMesh(template.children[0].geometry,fishMat,memberCount);
-  const tailMesh=new THREE.InstancedMesh(template.userData.geos[1],fishMat,memberCount);
+  const capacity=Math.pow(2,Math.ceil(Math.log2(memberCount)));
+  const bodyMesh=new THREE.InstancedMesh(template.children[0].geometry,fishMat,capacity);
+  const tailMesh=new THREE.InstancedMesh(template.userData.geos[1],fishMat,capacity);
   bodyMesh.count=memberCount;tailMesh.count=memberCount;
   bodyMesh.frustumCulled=false;tailMesh.frustumCulled=false;
   const visual={
-    isFlockVisual:true,memberCount,bodyMesh,tailMesh,geos:template.userData.geos,
+    isFlockVisual:true,memberCount,capacity,bodyMesh,tailMesh,geos:template.userData.geos,bodyParts:c.bodyParts,
     bodyLength:template.userData.bodyLength,tailScale:template.userData.tailScale,
-    members,memberSpacing:spacing,
+    members,memberSpacing:spacing,renderAccumulator:0,renderedOnce:false,
     accelerations:Array.from({length:memberCount},()=>({x:0,y:0,z:0})),flockCells:new Map(),flockAccumulator:0
   };
   scene.add(bodyMesh,tailMesh);
   return visual;
 }
+function resizeFlockVisual(c,visual,memberCount){
+  if(memberCount>visual.capacity){
+    const capacity=Math.pow(2,Math.ceil(Math.log2(memberCount)));
+    const body=new THREE.InstancedMesh(visual.geos[0],fishMat,capacity),tail=new THREE.InstancedMesh(visual.geos[1],fishMat,capacity);
+    body.frustumCulled=false;tail.frustumCulled=false;
+    body.instanceMatrix.array.set(visual.bodyMesh.instanceMatrix.array);
+    tail.instanceMatrix.array.set(visual.tailMesh.instanceMatrix.array);
+    scene.remove(visual.bodyMesh,visual.tailMesh);
+    visual.bodyMesh.dispose();visual.tailMesh.dispose();
+    visual.bodyMesh=body;visual.tailMesh=tail;visual.capacity=capacity;
+    scene.add(body,tail);
+  }
+  if(memberCount>visual.memberCount){
+    const scale=linearSizeFromMass(animalMemberMassKg(c))*c.visualScale,spacing=flockSpacingForScale(scale);
+    const radius=Math.max(spacing*0.9,spacing*Math.sqrt(memberCount)*0.65);
+    visual.members.push(...createFlockMembers(memberCount-visual.memberCount,radius,c.a,Math.max(0.2,scale*FLOCK_SPEED_SCALE)));
+    while(visual.accelerations.length<memberCount)visual.accelerations.push({x:0,y:0,z:0});
+  }else{
+    visual.members.length=memberCount;visual.accelerations.length=memberCount;
+  }
+  visual.memberCount=memberCount;visual.bodyMesh.count=memberCount;visual.tailMesh.count=memberCount;
+  visual.renderedOnce=false;
+}
 function disposeFishVisual(visual){
-  const geometries=visual.isFlockVisual?visual.geos:visual.userData.geos;
   if(visual.isFlockVisual){
     scene.remove(visual.bodyMesh,visual.tailMesh);
     visual.bodyMesh.dispose();visual.tailMesh.dispose();
-  }else scene.remove(visual);
-  geometries.forEach(geometry=>geometry.dispose());
+    visual.geos.forEach(geometry=>geometry.dispose());
+  }else{
+    const batch=visual.userData.fishBatch;
+    scene.remove(visual);batch.visuals.delete(visual);
+    if(--batch.references===0){
+      scene.remove(batch.bodyMesh,batch.tailMesh);
+      batch.bodyMesh.dispose();batch.tailMesh.dispose();
+      batch.geos.forEach(geometry=>geometry.dispose());
+      singletonFishBatches.delete(batch.key);
+    }else if(batch.references===1){
+      scene.remove(batch.bodyMesh,batch.tailMesh);
+      scene.add(batch.visuals.values().next().value);
+    }
+  }
 }
 const fishBodyDummy=new THREE.Object3D(),fishTailDummy=new THREE.Object3D();
 const fishTailOffset=new THREE.Vector3(),fishRootQuaternion=new THREE.Quaternion();
-function updateFlockMembers(c,visual,deltaSeconds,spacing,radius){
+const fishClearanceBox=new THREE.Box3();
+function fishVisualClearance(geos,bodyMatrix,tailMatrix){
+  let lift=0;
+  for(let i=0;i<2;i++){
+    const geometry=geos[i];
+    if(!geometry.attributes.position.count)continue;
+    if(!geometry.boundingBox)geometry.computeBoundingBox();
+    fishClearanceBox.copy(geometry.boundingBox).applyMatrix4(i?tailMatrix:bodyMatrix);
+    const box=fishClearanceBox;
+    for(const x of [box.min.x,(box.min.x+box.max.x)/2,box.max.x])for(const z of [box.min.z,(box.min.z+box.max.z)/2,box.max.z]){
+      lift=Math.max(lift,seabedHeight(clamp(x+W/2,0,W),clamp(z+H/2,0,H))-box.min.y);
+    }
+  }
+  return lift;
+}
+function updateFlockMembers(c,visual,deltaSeconds,spacing,radius,interval){
   visual.flockAccumulator+=deltaSeconds;
-  if(visual.flockAccumulator<FLOCK_UPDATE_INTERVAL_SECONDS)return;
-  const dt=Math.min(visual.flockAccumulator,0.05);visual.flockAccumulator-=dt;
+  if(visual.flockAccumulator<interval)return;
+  const dt=Math.min(visual.flockAccumulator,Math.max(0.05,interval));visual.flockAccumulator-=dt;
   const members=visual.members,count=members.length,interactionRadius=spacing*4.5,interactionRadius2=interactionRadius*interactionRadius,spacing2=spacing*spacing,separationSoftening=spacing2*0.04,cellSize=interactionRadius;
-  const cells=visual.flockCells;
+  const cells=visual.flockCells,cellOffset=Math.ceil(radius*1.6/cellSize)+1,cellWidth=cellOffset*2+1,cellPlane=cellWidth*cellWidth;
   for(const cell of cells.values())cell.length=0;
-  const cellKey=(x,y,z)=>`${Math.floor(x/cellSize)},${Math.floor(y/cellSize)},${Math.floor(z/cellSize)}`;
+  const cellKey=(x,y,z)=>x+cellOffset+(y+cellOffset)*cellWidth+(z+cellOffset)*cellPlane;
   for(let i=0;i<count;i++){
-    const member=members[i],key=cellKey(member.x,member.y,member.z);
+    const member=members[i],gx=Math.floor(member.x/cellSize),gy=Math.floor(member.y/cellSize),gz=Math.floor(member.z/cellSize),key=cellKey(gx,gy,gz);
     let cell=cells.get(key);
     if(!cell){cell=[];cells.set(key,cell)}
     cell.push(i);
   }
-  const speedLimit=Math.max(0.2,animalMemberMassKg(c)*c.visualScale*FLOCK_SPEED_SCALE),accelerationLimit=speedLimit*4;
+  const speedLimit=Math.max(0.2,linearSizeFromMass(animalMemberMassKg(c))*c.visualScale*FLOCK_SPEED_SCALE),accelerationLimit=speedLimit*4;
   for(let i=0;i<count;i++){
     const member=members[i],gx=Math.floor(member.x/cellSize),gy=Math.floor(member.y/cellSize),gz=Math.floor(member.z/cellSize);
     let neighbors=0,avgX=0,avgY=0,avgZ=0,avgVx=0,avgVy=0,avgVz=0,separateX=0,separateY=0,separateZ=0;
     for(let x=gx-1;x<=gx+1;x++)for(let y=gy-1;y<=gy+1;y++)for(let z=gz-1;z<=gz+1;z++){
-      const cell=cells.get(`${x},${y},${z}`);
+      const cell=cells.get(cellKey(x,y,z));
       if(!cell||!cell.length)continue;
       for(const j of cell){
         if(j===i)continue;
@@ -266,33 +379,44 @@ function updateFlockMembers(c,visual,deltaSeconds,spacing,radius){
   }
 }
 function updateGroupFishVisual(c,visual,tt,deltaSeconds){
-  const count=visual.memberCount,memberScale=animalMemberMassKg(c)*c.visualScale,spacing=flockSpacingForScale(memberScale),radius=Math.max(spacing*0.9,spacing*Math.sqrt(count)*0.65);
+  const count=visual.memberCount,memberScale=linearSizeFromMass(animalMemberMassKg(c))*c.visualScale,spacing=flockSpacingForScale(memberScale),radius=Math.max(spacing*0.9,spacing*Math.sqrt(count)*0.65);
   if(visual.memberSpacing>0&&Math.abs(spacing-visual.memberSpacing)>0.001){
     const spread=spacing/visual.memberSpacing;
     for(const member of visual.members){member.x*=spread;member.y*=spread;member.z*=spread}
     visual.memberSpacing=spacing;
   }
-  updateFlockMembers(c,visual,deltaSeconds,spacing,radius);
+  const cameraDx=camera.position.x-(c.x-W/2),cameraDy=camera.position.y-(fishY(c)+c.h),cameraDz=camera.position.z-(c.y-H/2),apparentSizeSquared=radius*radius/Math.max(1,cameraDx*cameraDx+cameraDy*cameraDy+cameraDz*cameraDz);
+  const renderInterval=apparentSizeSquared<0.000009?0.1:apparentSizeSquared<0.000064?0.05:0;
+  updateFlockMembers(c,visual,deltaSeconds,spacing,radius,Math.max(FLOCK_UPDATE_INTERVAL_SECONDS,renderInterval));
+  visual.renderAccumulator+=deltaSeconds;
+  if(visual.renderedOnce&&visual.renderAccumulator<renderInterval)return;
+  visual.renderedOnce=true;visual.renderAccumulator=0;
   for(let i=0;i<count;i++){
     const member=visual.members[i],horizontalSpeed=Math.hypot(member.vx,member.vz);
     let heading=horizontalSpeed>0.01?Math.atan2(member.vz,member.vx):c.a,pitch=clamp(Math.atan2(member.vy,horizontalSpeed||0.01),-0.8,0.8);
     const renderX=member.x+member.vx*visual.flockAccumulator,renderY=member.y+member.vy*visual.flockAccumulator,renderZ=member.z+member.vz*visual.flockAccumulator;
     const x=clamp(c.x+renderX,0,W)-W/2,z=clamp(c.y+renderZ,0,H)-H/2;
-    const y=fishY(c)+c.h+renderY+Math.sin(tt*1.3+c.id+i)*0.06;
+    const crawling=isCrawling(c);
+    let y=crawling&&isOnSeabed(c)?seabedHeight(x+W/2,z+H/2)+animalVerticalRadius(c):fishY(c)+c.h+renderY+Math.sin(tt*1.3+c.id+i)*0.06;
     if(Number.isFinite(member.renderX)){
       const dx=x-member.renderX,dy=y-member.renderY,dz=z-member.renderZ,horizontalDistance=Math.hypot(dx,dz);
       if(horizontalDistance>0.001)heading=Math.atan2(dz,dx);
       if(Math.hypot(horizontalDistance,dy)>0.001)pitch=clamp(Math.atan2(dy,horizontalDistance||0.01),-0.8,0.8);
     }
-    member.renderX=x;member.renderY=y;member.renderZ=z;
-    const scale=animalMemberMassKg(c)*c.visualScale;
-    fishBodyDummy.position.set(x,y,z);fishBodyDummy.rotation.order='YXZ';fishBodyDummy.rotation.set(0,-heading,pitch,'YXZ');fishBodyDummy.scale.setScalar(scale);fishBodyDummy.updateMatrix();
-    visual.bodyMesh.setMatrixAt(i,fishBodyDummy.matrix);
+    if(crawling)pitch=seabedPitch(x+W/2,z+H/2,heading);
+    const scale=linearSizeFromMass(animalMemberMassKg(c))*c.visualScale,stretch=inchwormStretch(c,simulationYears,c.id+i),thickness=1/Math.sqrt(stretch);
+    fishBodyDummy.position.set(x,y,z);fishBodyDummy.rotation.order='YXZ';fishBodyDummy.rotation.set(0,-heading,pitch,'YXZ');fishBodyDummy.scale.set(scale*stretch,scale*thickness,scale*thickness);fishBodyDummy.updateMatrix();
     fishRootQuaternion.setFromEuler(fishBodyDummy.rotation);
-    fishTailOffset.set(-0.95*visual.bodyLength*scale,0,0).applyQuaternion(fishRootQuaternion);
-    const tailWag=Math.sin(tt*(3+c.speed*5)+c.id+i)*(c.idle?0.15:0.55);
+    fishTailOffset.set(-0.95*visual.bodyLength*scale*stretch,0,0).applyQuaternion(fishRootQuaternion);
+    const tailWag=Math.sin(tt*(3+c.swimmingSpeed*5)+c.id+i)*(c.idle?0.15:0.55);
     fishTailDummy.position.set(x+fishTailOffset.x,y+fishTailOffset.y,z+fishTailOffset.z);
-    fishTailDummy.rotation.order='YXZ';fishTailDummy.rotation.set(0,-heading+tailWag,pitch,'YXZ');fishTailDummy.scale.setScalar(scale*visual.tailScale);fishTailDummy.updateMatrix();
+    fishTailDummy.rotation.order='YXZ';fishTailDummy.rotation.set(0,-heading+tailWag,pitch,'YXZ');fishTailDummy.scale.set(scale*visual.tailScale*stretch,scale*visual.tailScale*thickness,scale*visual.tailScale*thickness);fishTailDummy.updateMatrix();
+    if(y-seabedHeight(x+W/2,z+H/2)<scale*5+1){
+      const lift=fishVisualClearance(visual.geos,fishBodyDummy.matrix,fishTailDummy.matrix);
+      if(lift){y+=lift;fishBodyDummy.position.y+=lift;fishTailDummy.position.y+=lift;fishBodyDummy.updateMatrix();fishTailDummy.updateMatrix()}
+    }
+    member.renderX=x;member.renderY=y;member.renderZ=z;
+    visual.bodyMesh.setMatrixAt(i,fishBodyDummy.matrix);
     visual.tailMesh.setMatrixAt(i,fishTailDummy.matrix);
   }
   visual.bodyMesh.instanceMatrix.needsUpdate=true;visual.tailMesh.instanceMatrix.needsUpdate=true;
@@ -312,11 +436,13 @@ function captureCorpsePose(c,memberCount,origin){
   if(!source){
     source=createFishVisual(c);temporary=true;
   }
-  if(source.isFlockVisual)updateGroupFishVisual(c,source,0,0);
+  if(source.isFlockVisual){source.renderedOnce=false;updateGroupFishVisual(c,source,0,0)}
   else{
     source.position.set(c.x-W/2,fishY(c)+c.h,c.y-H/2);
     source.rotation.order='YXZ';source.rotation.set(0,-c.a,c.pitch,'YXZ');
-    source.scale.setScalar(c.massKg*c.visualScale);
+    source.scale.setScalar(linearSizeFromMass(animalMemberMassKg(c))*c.visualScale);
+    source.updateMatrixWorld(true);
+    source.position.y+=fishVisualClearance(source.userData.geos,source.children[0].matrixWorld,source.userData.tail.children[0].matrixWorld);
     source.updateMatrixWorld(true);
   }
   let bodyGeometry,tailGeometry,bodyWorldMatrices=[],tailWorldMatrices=[];
@@ -358,7 +484,15 @@ function createCorpseVisual(corpse){
   const tailMesh=new THREE.InstancedMesh(pose.tailGeometry,fishMat,pose.tailMatrices.length);
   bodyMesh.frustumCulled=false;tailMesh.frustumCulled=false;
   scene.add(bodyMesh,tailMesh);
-  const visual={pose,bodyMesh,tailMesh};
+  let boundingRadius=0;
+  for(const [geometry,matrices] of [[pose.bodyGeometry,pose.bodyMatrices],[pose.tailGeometry,pose.tailMatrices]]){
+    geometry.computeBoundingSphere();
+    for(const matrix of matrices){
+      const center=geometry.boundingSphere.center.clone().applyMatrix4(matrix);
+      boundingRadius=Math.max(boundingRadius,center.length()+geometry.boundingSphere.radius*matrix.getMaxScaleOnAxis());
+    }
+  }
+  const visual={pose,bodyMesh,tailMesh,boundingRadius};
   updateCorpseVisual(corpse,visual);
   return visual;
 }
@@ -495,6 +629,8 @@ bloodMesh.frustumCulled=false;bloodMesh.renderOrder=6;scene.add(bloodMesh);
 const dummy3=new THREE.Object3D();
 const ring=new THREE.Mesh(new THREE.RingGeometry(1.3,1.6,32),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.35,side:THREE.DoubleSide,depthTest:false}));
 ring.rotation.x=-Math.PI/2;ring.renderOrder=5;ring.visible=false;scene.add(ring);
+const targetRing=new THREE.Mesh(new THREE.RingGeometry(1.3,1.6,32),new THREE.MeshBasicMaterial({color:0xff293a,transparent:true,opacity:0.35,side:THREE.DoubleSide,depthTest:false}));
+targetRing.rotation.x=-Math.PI/2;targetRing.renderOrder=5;targetRing.visible=false;scene.add(targetRing);
 const alertCanvas=document.createElement('canvas');alertCanvas.width=alertCanvas.height=64;
 const alertContext=alertCanvas.getContext('2d');
 alertContext.font='bold 54px sans-serif';alertContext.textAlign='center';alertContext.textBaseline='middle';
@@ -506,19 +642,33 @@ alertGeometry.setAttribute('position',new THREE.BufferAttribute(alertPositions,3
 alertGeometry.setDrawRange(0,0);
 const alertPoints=new THREE.Points(alertGeometry,new THREE.PointsMaterial({map:alertTexture,color:0xffffff,size:14,sizeAttenuation:false,transparent:true,opacity:0.8,alphaTest:0.08,depthWrite:false}));
 alertPoints.frustumCulled=false;alertPoints.renderOrder=6;scene.add(alertPoints);
-const VISION_SEGMENTS=60,visionPositions=new Float32Array((VISION_SEGMENTS+2)*3),visionIndices=[];
-for(let i=0;i<=VISION_SEGMENTS;i++){
-  const a=-VISION_HALF_ANGLE+i*(2*VISION_HALF_ANGLE)/VISION_SEGMENTS,k=(i+1)*3;
-  visionPositions[k]=Math.cos(a);visionPositions[k+2]=Math.sin(a);
-  if(i<VISION_SEGMENTS)visionIndices.push(0,i+1,i+2);
+const SPRINT_STREAKS=3;
+let sprintTrailCapacity=SPRINT_STREAKS*256,sprintTrailPositions=new Float32Array(sprintTrailCapacity*6);
+const sprintTrailGeometry=new THREE.BufferGeometry();
+sprintTrailGeometry.setAttribute('position',new THREE.BufferAttribute(sprintTrailPositions,3));
+sprintTrailGeometry.setDrawRange(0,0);
+const sprintTrails=new THREE.LineSegments(sprintTrailGeometry,new THREE.LineBasicMaterial({color:0xf8f5e8,transparent:true,opacity:0.75,depthTest:false,depthWrite:false}));
+sprintTrails.frustumCulled=false;sprintTrails.renderOrder=6.5;scene.add(sprintTrails);
+// The cone is a unit-radius fan; its half-angle comes from the selected animal's eyes and is rebuilt only when it changes.
+const VISION_SEGMENTS=60,visionPositions=new Float32Array((VISION_SEGMENTS+2)*3),visionIndices=[],visionOutlinePositions=new Float32Array((VISION_SEGMENTS+3)*3);
+for(let i=0;i<VISION_SEGMENTS;i++)visionIndices.push(0,i+1,i+2);
+const visionGeo=new THREE.BufferGeometry(),visionOutlineGeo=new THREE.BufferGeometry();
+visionGeo.setAttribute('position',new THREE.BufferAttribute(visionPositions,3));visionGeo.setIndex(visionIndices);
+visionOutlineGeo.setAttribute('position',new THREE.BufferAttribute(visionOutlinePositions,3));
+let visionConeHalfAngle=null;
+function setVisionConeAngle(halfAngle){
+  if(visionConeHalfAngle===halfAngle)return;
+  visionConeHalfAngle=halfAngle;
+  for(let i=0;i<=VISION_SEGMENTS;i++){
+    const a=-halfAngle+i*(2*halfAngle)/VISION_SEGMENTS,x=Math.cos(a),z=Math.sin(a),k=(i+1)*3;
+    visionPositions[k]=x;visionPositions[k+2]=z;visionOutlinePositions[k]=x;visionOutlinePositions[k+2]=z;
+  }
+  visionGeo.attributes.position.needsUpdate=true;visionOutlineGeo.attributes.position.needsUpdate=true;
+  visionGeo.computeVertexNormals();
 }
-const visionGeo=new THREE.BufferGeometry();
-visionGeo.setAttribute('position',new THREE.BufferAttribute(visionPositions,3));visionGeo.setIndex(visionIndices);visionGeo.computeVertexNormals();
+setVisionConeAngle(3*Math.PI/4);
 const visionGroup=new THREE.Group(),visionFan=new THREE.Mesh(visionGeo,new THREE.MeshBasicMaterial({color:0x9870bd,transparent:true,opacity:0.14,side:THREE.DoubleSide,depthWrite:false,depthTest:false}));
-const visionOutlinePoints=[new THREE.Vector3(0,0,0)];
-for(let i=0;i<=VISION_SEGMENTS;i++){const a=-VISION_HALF_ANGLE+i*(2*VISION_HALF_ANGLE)/VISION_SEGMENTS;visionOutlinePoints.push(new THREE.Vector3(Math.cos(a),0,Math.sin(a)))}
-visionOutlinePoints.push(new THREE.Vector3(0,0,0));
-const visionOutline=new THREE.Line(new THREE.BufferGeometry().setFromPoints(visionOutlinePoints),new THREE.LineBasicMaterial({color:0x54267c,transparent:true,opacity:0.6,depthTest:false}));
+const visionOutline=new THREE.Line(visionOutlineGeo,new THREE.LineBasicMaterial({color:0x54267c,transparent:true,opacity:0.6,depthTest:false}));
 visionGroup.add(visionFan,visionOutline);visionGroup.frustumCulled=false;visionGroup.renderOrder=4;visionGroup.visible=false;scene.add(visionGroup);
 function applyTheme(){
   const dark=new THREE.Color(css('--bg')).getHSL({}).l<0.4;
