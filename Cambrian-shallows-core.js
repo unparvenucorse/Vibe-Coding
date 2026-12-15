@@ -172,7 +172,7 @@ function applyBodyPartStats(c){
 const bodyPartDerivedStats=bodyParts=>{const stats=combinedBodyPartStats(bodyParts);return{vision:stats.visionRangeMeters,visionAngleDegrees:stats.visionAngleDegrees,swimmingSpeed:stats.swimmingSpeed,groundSpeed:GROUND_SPEED+stats.groundSpeed,agility:stats.agility}};
 // Object.freeze prevents accidental code elsewhere from replacing the default
 // configuration object. Individual values are still copied into mutable variables.
-const DEFAULTS=Object.freeze({population:50,energyKcal:1000,massKg:1,diet:0.1,bodyParts:defaultBodyParts(),damage:0.1,aggressiveness:1,birthMassFraction:0.1,averageEggs:AVERAGE_EGGS_MIN,gestationYears:DEFAULT_GESTATION_YEARS,initialAgeFraction:0.28,seaweed:1600,phytoplankton:600,zooplankton:150,simSpeed:1,mutation:0.1,plantGrowth:0.25,worldSize:100,rockiness:10,flatness:10,groupMassThresholdKg:10});
+const DEFAULTS=Object.freeze({population:50,energyKcal:1000,massKg:1,diet:0.1,bodyParts:defaultBodyParts(),damage:0.1,aggressiveness:1,birthMassFraction:0.1,averageEggs:AVERAGE_EGGS_MIN,gestationYears:DEFAULT_GESTATION_YEARS,initialAgeFraction:0.28,seaweed:1600,phytoplankton:600,zooplankton:150,simSpeed:1,mutation:0.1,plantGrowth:0.5,worldSize:100,rockiness:10,flatness:10,groupMassThresholdKg:10});
 const MAX_INTRODUCED_SPECIMENS=1000,INTRODUCTION_PROTECTION_YEARS=5000,CLADE_PRUNE_INTERVAL_YEARS=100000;
 let worldScale=DEFAULTS.worldSize/100,W=BASE_WORLD_WIDTH_METERS*worldScale,H=BASE_WORLD_DEPTH_METERS*worldScale;
 let groupMassThresholdKg=DEFAULTS.groupMassThresholdKg;
@@ -213,7 +213,7 @@ const CORPSE_MOMENTUM_DRAG_PER_YEAR=2;
 const PREDATION_CORPSE_SPEED_MULTIPLIER=1.25;
 // Maximum egg investment per individual each year; groups aggregate by members.
 const EGG_INVESTMENT_RATE_KCAL_PER_YEAR=1;
-const PLANT_GROWTH_SCALE=0.1,SPECIES_DISTANCE=0.2,GENUS_DISTANCE=SPECIES_DISTANCE*1.5;
+const PLANT_GROWTH_SCALE=0.05,SPECIES_DISTANCE=0.15,GENUS_DISTANCE=SPECIES_DISTANCE*1.25;
 const HIT_POINTS_PER_KG=10,HIT_POINT_REGENERATION_FRACTION_PER_YEAR=0.003,DAMAGE_UPKEEP_KCAL_PER_TRAIT_UNIT_PER_YEAR=0.01;
 const FLEE_MEMORY_YEARS=120,FOOD_TARGET_LOCK_YEARS=600;
 // Editable sprint balance parameters; duration and cooldown use simulation years.
