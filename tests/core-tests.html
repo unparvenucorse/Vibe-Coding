@@ -58,6 +58,28 @@ function throws(action){
 function collectGrid(source,x,y,r){
   const found=[];forEachGridCandidate(source,x,y,r,item=>{found.push(item)});return found;
 }
+test('starting resources scale with world area and retry unsuitable seaweed locations',()=>{
+  const originalScale=worldScale,originalPlants=plants,originalPhyto=phytoplankton,originalZoo=zooplankton,originalMakeSeaweed=makeSeaweed;
+  try{
+    for(const scale of [1,0.5,0.3,0.1]){
+      worldScale=scale;plants=[];phytoplankton=[];zooplankton=[];
+      let attempts=0;
+      makeSeaweed=()=>++attempts%2?null:{kind:'seaweed'};
+      initializeResources();
+      equal(plants.length,Math.round(DEFAULTS.seaweed*scale*scale));
+      equal(phytoplankton.length,Math.round(DEFAULTS.phytoplankton*scale*scale));
+      equal(zooplankton.length,Math.round(DEFAULTS.zooplankton*scale*scale));
+      equal(attempts,plants.length*2);
+    }
+    worldScale=0.1;plants=[];phytoplankton=[];zooplankton=[];
+    let attempts=0;makeSeaweed=()=>{attempts++;return null};
+    initializeResources();
+    equal(attempts,Math.round(DEFAULTS.seaweed*worldScale*worldScale)*10);
+    equal(plants.length,0);
+  }finally{
+    worldScale=originalScale;plants=originalPlants;phytoplankton=originalPhyto;zooplankton=originalZoo;makeSeaweed=originalMakeSeaweed;
+  }
+});
 test('selected species and genus averages weight represented living members',()=>{
   const originalAnimals=cs,originalSpecies=species;
   try{
@@ -177,6 +199,17 @@ test('body-part genes blend stats proportionally between their two parts',()=>{
   throws(()=>makeBodyPartGene(eyes,'complexEyes','photoreceptors',0.5));
   throws(()=>makeBodyPartGene(eyes,'photoreceptors','complexEyes',1.2));
 });
+test('reaction delay follows eye type and interpolates along each branch',()=>{
+  const eyes=BODY_PART_SLOTS.eyes;
+  for(const [node,delay] of [['noEyes',1000],['photoreceptors',500],['complexEyes',100],['compoundEyes',50],['eyeStalks',50]]){
+    const animal=applyBodyPartStats({bodyParts:{...defaultBodyParts(),eyes:bodyPartNodeGene(eyes,node)}});
+    near(animal.reactionDelayYears,delay);
+  }
+  for(const [from,to,delay] of [['noEyes','photoreceptors',750],['photoreceptors','complexEyes',300],['photoreceptors','compoundEyes',275],['compoundEyes','eyeStalks',50]]){
+    const animal=applyBodyPartStats({bodyParts:{...defaultBodyParts(),eyes:makeBodyPartGene(eyes,from,to,0.5)}});
+    near(animal.reactionDelayYears,delay);
+  }
+});
 test('no eyes and intermediate eyes derive range, angle and upkeep',()=>{
   const slot=BODY_PART_SLOTS.eyes;
   const animal=t=>applyBodyPartStats({bodyParts:{...defaultBodyParts(),eyes:makeBodyPartGene(slot,'noEyes','photoreceptors',t)}});
@@ -255,20 +288,20 @@ test('tail and limbs independently blend locomotion and fin upkeep',()=>{
     throws(()=>makeBodyPartGene(slot,nodes[0],nodes[2],0.5));
   }
   const advanced=applyBodyPartStats({bodyParts:parts('caudalTailFin','rayFin')});
-  near(advanced.swimmingSpeed,1.15);near(advanced.groundSpeed,0.1);near(advanced.agility,5.2);near(advanced.finUpkeep,0.16);
+  near(advanced.swimmingSpeed,1.15);near(advanced.groundSpeed,0.075);near(advanced.agility,5.2);near(advanced.finUpkeep,0.16);
 });
 test('lobopods branch from no limbs and contribute interpolated ground speed and upkeep',()=>{
   const limbs=BODY_PART_SLOTS.limbs,tail=BODY_PART_SLOTS.tail,base=defaultBodyParts();
   const gene=t=>makeBodyPartGene(limbs,'noLimbs','smallLobopods',t);
   const parts=t=>({...base,limbs:gene(t)});
   const half=applyBodyPartStats({bodyParts:parts(0.5)}),full=applyBodyPartStats({bodyParts:parts(1)});
-  near(half.groundSpeed,0.075);near(half.finUpkeep,0.01);
-  near(full.groundSpeed,0.1);near(full.swimmingSpeed,0);near(full.finUpkeep,0.02);
-  near(bodyPartDerivedStats(parts(1)).groundSpeed,0.1);
+  near(half.groundSpeed,0.05);near(half.finUpkeep,0.01);
+  near(full.groundSpeed,0.075);near(full.swimmingSpeed,0);near(full.finUpkeep,0.02);
+  near(bodyPartDerivedStats(parts(1)).groundSpeed,0.075);
   const tailed=applyBodyPartStats({bodyParts:{...parts(1),tail:bodyPartNodeGene(tail,'simpleTail')}});
-  near(tailed.groundSpeed,0.125);
+  near(tailed.groundSpeed,0.1);
   const ray=applyBodyPartStats({bodyParts:{...base,limbs:bodyPartNodeGene(limbs,'rayFin')}});
-  near(ray.groundSpeed,0.075);
+  near(ray.groundSpeed,0.05);
   const forward=mutateBodyPartGene(limbs,makeBodyPartGene(limbs,'noLimbs','simpleFinFold',0.05),0.2,(()=>{const v=[0,0.9];return()=>v.shift()})());
   equal(forward.to,'smallLobopods');near(forward.t,0.15);
   const reverse=mutateBodyPartGene(limbs,gene(0.05),0.2,(()=>{const v=[0,0];return()=>v.shift()})());
@@ -297,10 +330,10 @@ test('back fins evolve along their graph and add swimming stats without ground s
   const gene=t=>makeBodyPartGene(back,'nothing','simpleDorsalFin',t);
   const stats=t=>applyBodyPartStats({bodyParts:{...base,back:gene(t)}});
   const half=stats(0.5),simple=stats(1);
-  near(half.swimmingSpeed,0.0125);near(half.agility,1.75);near(half.finUpkeep,0.01);near(half.groundSpeed,0.05);
+  near(half.swimmingSpeed,0.0125);near(half.agility,1.75);near(half.finUpkeep,0.01);near(half.groundSpeed,0.025);
   near(simple.swimmingSpeed,0.025);near(simple.agility,2.55);near(simple.finUpkeep,0.02);
   const dorsal=applyBodyPartStats({bodyParts:{...base,back:bodyPartNodeGene(back,'dorsalFin')}});
-  near(dorsal.swimmingSpeed,0.05);near(dorsal.agility,5.05);near(dorsal.finUpkeep,0.06);near(dorsal.groundSpeed,0.05);
+  near(dorsal.swimmingSpeed,0.05);near(dorsal.agility,5.05);near(dorsal.finUpkeep,0.06);near(dorsal.groundSpeed,0.025);
   const forward=mutateBodyPartGene(back,gene(0.95),0.2,(()=>{const v=[1,0.75];return()=>v.shift()})());
   equal(forward.from,'simpleDorsalFin');equal(forward.to,'dorsalFin');near(forward.t,0.15);
   const reverse=mutateBodyPartGene(back,makeBodyPartGene(back,'simpleDorsalFin','dorsalFin',0.05),0.2,(()=>{const v=[0,0];return()=>v.shift()})());
@@ -312,14 +345,14 @@ test('no tail has no swimming speed and movement uses the faster mode',()=>{
   const gene=t=>makeBodyPartGene(tail,'noTail','simpleTail',t);
   const animal=t=>applyBodyPartStats({bodyParts:{...base,tail:gene(t)}});
   const none=animal(0),half=animal(0.5),full=animal(1);
-  near(none.swimmingSpeed,0);near(none.groundSpeed,0.05);equal(isCrawling(none),true);near(locomotionSpeed(none),0.05);
+  near(none.swimmingSpeed,0);near(none.groundSpeed,0.025);equal(isCrawling(none),true);near(locomotionSpeed(none),0.025);
   equal(describeBodyPart(tail,base.tail),'100% No tail');
-  near(half.swimmingSpeed,0.05);near(half.groundSpeed,0.0625);equal(isCrawling(half),true);
-  near(full.swimmingSpeed,0.1);near(full.groundSpeed,0.075);equal(isCrawling(full),false);
+  near(half.swimmingSpeed,0.05);near(half.groundSpeed,0.0375);equal(isCrawling(half),false);
+  near(full.swimmingSpeed,0.1);near(full.groundSpeed,0.05);equal(isCrawling(full),false);
   near(bodyPartDerivedStats({...base,tail:gene(0.5)}).groundSpeed,half.groundSpeed);
   equal(isCrawling({swimmingSpeed:0.075,groundSpeed:0.075}),false);
   const finned=animal(1);finned.bodyParts={...base,tail:bodyPartNodeGene(tail,'simpleFinnedTail')};applyBodyPartStats(finned);
-  near(finned.groundSpeed,0.075);
+  near(finned.groundSpeed,0.05);
   const noTail=bodyPartNodeGene(tail,'noTail');
   equal(noTail.from,'noTail');near(noTail.t,0);
   const reverse=mutateBodyPartGene(tail,gene(0.05),0.2,(()=>{const v=[0,0];return()=>v.shift()})());
@@ -362,7 +395,7 @@ test('locomotion genes merge and profiles do not encode cached speed or agility'
   const a=parts(bodyPartNodeGene(t,'simpleTail'),bodyPartNodeGene(l,'noLimbs'));
   const b=parts(bodyPartNodeGene(t,'simpleFinnedTail'),bodyPartNodeGene(l,'simpleFinFold'));
   const merged=blendBodyParts(a,1,b,1),animal=applyBodyPartStats({bodyParts:merged});
-  near(animal.swimmingSpeed,0.2875);near(animal.groundSpeed,0.075);near(animal.agility,1.825);near(animal.finUpkeep,0.035);
+  near(animal.swimmingSpeed,0.2875);near(animal.groundSpeed,0.05);near(animal.agility,1.825);near(animal.finUpkeep,0.035);
   const fixture={...animal,massKg:1,maxMassKg:1,groupSize:1,diet:0.1,damage:1,aggressiveness:1,birthMassFraction:0.1,averageEggs:1,gestationYears:1000};
   equal(geneticProfile(fixture).join(','),geneticProfile({...fixture,swimmingSpeed:999,agility:999}).join(','));
   equal(geneticProfile({...fixture,bodyParts:a}).join(',')===geneticProfile({...fixture,bodyParts:b}).join(','),false);
@@ -415,7 +448,7 @@ test('contact merging averages eyes on different edges and updates vision',()=>{
     const merged=mergeAnimalGroupsOnContact([a,b]);
     equal(merged.length,1);equal(merged[0].groupSize,3);
     equal(a.bodyParts.eyes.from,'photoreceptors');equal(a.bodyParts.eyes.to,'complexEyes');
-    near(a.bodyParts.eyes.t,1/6);near(a.vision,10+50/6);near(a.visionUpkeep,0.045);
+    near(a.bodyParts.eyes.t,1/6);near(a.vision,10+50/6);near(a.visionUpkeep,0.045);near(a.reactionDelayYears,500-400/6);
   }finally{groupMassThresholdKg=oldThreshold}
 });
 test('body-part mutation moves along edges, branches at nodes and reflects at dead ends',()=>{
@@ -570,7 +603,7 @@ test('same-species group merging averages member traits and combines group recor
   const b={id:82,speciesId:4,x:10,y:0,h:0,pitch:0,a:Math.PI,groupSize:3,massKg:3,maxMassKg:9,energyKcal:200,eggInvestmentKcal:20,swimmingSpeed:2,diet:0.8,bodyParts:eyesAt(0.8),agility:4,damage:5,aggressiveness:2,birthMassFraction:0.5,averageEggs:5,gestationYears:2000,gen:6,ageYears:40,lifespanYears:2000,hitPoints:8,gestatingCount:2,gestationYearsElapsed:50,kids:4,meals:6,offspringHatched:7,ancestors:[9],currentEnergyUsageKcalPerYear:3,currentEnergyUsageBreakdownKcalPerYear:{basal:3}};
   mergeAnimalGroupData(a,b);
   equal(a.groupSize,5);
-  near(a.swimmingSpeed,0);near(a.groundSpeed,0.05);near(a.agility,0.95);
+  near(a.swimmingSpeed,0);near(a.groundSpeed,0.025);near(a.agility,0.95);
   near(a.diet,0.56);
   near(a.bodyParts.eyes.t,0.56);near(a.vision,10+50*0.56);
   near(a.damage,3.8);
@@ -1024,15 +1057,34 @@ test('simulation step targets food and charges crawlers less at the same speed',
     const parts={...defaultBodyParts(),tail:bodyPartNodeGene(BODY_PART_SLOTS.tail,'noTail')};
     const crawler=mk(100,100,1,1,0.1,parts,0.1,0,false),swimmer=mk(150,100,1,1,0.1,parts,0.1,0,false);
     crawler.energyKcal=swimmer.energyKcal=maxEnergyKcal(crawler)*0.8;
-    crawler.a=swimmer.a=0;swimmer.swimmingSpeed=0.05;
+    crawler.a=swimmer.a=0;swimmer.swimmingSpeed=crawler.groundSpeed;
     crawler.h=seabedOffset(crawler);swimmer.h=seabedOffset(swimmer);
     cs=[crawler,swimmer];plants=[makeSeaweed(105,100,1)];phytoplankton=[];zooplankton=[];eggs=[];corpses=[];
     step(1);
     equal(crawler.dead,false);equal(swimmer.dead,false);
     equal(crawler.x>100,true);equal(swimmer.x>150,true);equal(isOnSeabed(crawler),true);
     const crawlCost=crawler.currentEnergyUsageBreakdownKcalPerYear.movement,swimCost=swimmer.currentEnergyUsageBreakdownKcalPerYear.movement;
-    equal(crawlCost>0,true);near(crawlCost,swimCost*0.5);
+    equal(crawlCost>0,true);near(crawlCost,swimCost*0.5*Math.pow(crawler.currentMovementSpeed/swimmer.currentMovementSpeed,1.1));
   }finally{Math.random=random;seabedHeight=bed}
+});
+test('flee reaction uses eye delay in simulation years regardless of speed',()=>{
+  const random=Math.random,bed=seabedHeight,speed=$('spd').value;
+  try{
+    Math.random=()=>0.5;seabedHeight=()=>0;$('spd').value='2';
+    const eyes=BODY_PART_SLOTS.eyes;
+    for(const [node,delay] of [['photoreceptors',500],['complexEyes',100],['compoundEyes',50],['eyeStalks',50]]){
+      const parts={...defaultBodyParts(),eyes:bodyPartNodeGene(eyes,node)};
+      const prey=mk(100,100,1,1,0.1,parts,0.1,0,false),hunter=mk(105,100,1,1,0.1,parts,0.1,0,false);
+      prey.energyKcal=maxEnergyKcal(prey)*0.8;hunter.energyKcal=maxEnergyKcal(hunter)*0.8;
+      prey.a=0;hunter.target=prey;
+      cs=[prey,hunter];plants=[];phytoplankton=[];zooplankton=[];eggs=[];corpses=[];
+      step(1);
+      near(prey.fleeDelay,delay-1);equal(prey.fleeing,0);
+      prey.fleeDelay=1;hunter.target=prey;
+      step(1);
+      equal(prey.fleeing>0,true);
+    }
+  }finally{Math.random=random;seabedHeight=bed;$('spd').value=speed}
 });
 
 const failures=testResults.filter(result=>!result.passed);

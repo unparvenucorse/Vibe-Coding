@@ -12,7 +12,50 @@ with sync_playwright() as playwright:
     for entry in ("index.html", "Cambrian shallows.html"):
         page.goto((ROOT / entry).as_uri())
         page.wait_for_function("typeof cs !== 'undefined' && cs.length > 0")
+        page.evaluate("""()=>{
+          const check=(condition,message)=>{if(!condition)throw new Error(message)};
+          const geometries=[0,0.5,1,2].map(speed=>animalBodyGeometry({groundSpeed:1,swimmingSpeed:speed}));
+          try{
+            const source=sphereG.getAttribute('position'),[flat,half,swimmer,fast]=geometries.map(g=>g.getAttribute('position'));
+            let flattened=0,headWider=false;
+            const flatBottom=[],swimmerBottom=[];
+            for(let i=0;i<source.count;i++){
+              const x=source.getX(i),y=source.getY(i),z=source.getZ(i);
+              check(Math.abs(swimmer.getY(i)-fast.getY(i))<1e-6,'Flattening persists above equal speeds');
+              if(y>=0)check(Math.abs(flat.getY(i)-swimmer.getY(i))<1e-6,'Flattening changed the top');
+              else{
+                check(flat.getY(i)<=half.getY(i)+1e-6&&half.getY(i)<=swimmer.getY(i)+1e-6,'Underside does not interpolate');
+                if(swimmer.getY(i)-flat.getY(i)>0.1)flattened++;
+                if(y<-0.7){flatBottom.push(flat.getY(i));swimmerBottom.push(swimmer.getY(i))}
+              }
+              if(x>0.3&&Math.abs(z)>0.2&&Math.abs(swimmer.getZ(i))>Math.abs(z)*1.04)headWider=true;
+            }
+            check(flattened>10,'Crawler underside is not flattened');
+            const range=values=>Math.max(...values)-Math.min(...values);
+            check(range(flatBottom)<range(swimmerBottom)*0.1,'Crawler underside is not nearly flat');
+            check(headWider,'Head end is not fuller');
+            for(const geometry of geometries)for(const value of geometry.getAttribute('normal').array)
+              check(Number.isFinite(value),'Invalid body normal');
+            const a=createFishVisual({...cs[0],groupSize:1,swimmingSpeed:0.02,groundSpeed:0.04});
+            const b=createFishVisual({...cs[0],groupSize:1,swimmingSpeed:0.02,groundSpeed:0.08});
+            try{check(a.userData.fishBatch!==b.userData.fishBatch,'Different ground speeds share a body batch')}
+            finally{disposeFishVisual(a);disposeFishVisual(b)}
+          }finally{for(const geometry of geometries)geometry.dispose()}
+        }""")
         page.click("button[data-panel=species]")
+        page.evaluate("""()=>{
+          setSpeciesListView('genus');
+          const headers=[...$('speciesTableHead').querySelectorAll('th')].map(cell=>cell.textContent);
+          const row=$('speciesRows').querySelector('tr');
+          if(headers.includes('Founding species status')||headers.length!==13||!row||row.cells.length!==headers.length)
+            throw new Error('Genus table columns are incorrect');
+          const animals=cs;
+          try{
+            cs=[];updateSpeciesTable();
+            if($('speciesRows').querySelector('td').colSpan!==headers.length)
+              throw new Error('Empty genus row does not span the table');
+          }finally{cs=animals;setSpeciesListView('species')}
+        }""")
         page.locator("#speciesRows .species-select").first.click()
         page.wait_for_function("speciesHolotypePreview.renderer !== null")
         page.evaluate("""()=>{

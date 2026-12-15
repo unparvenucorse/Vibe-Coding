@@ -361,6 +361,16 @@ function introduceDesignedSpecies(profile,count){
   sel=firstAnimal;selType='animal';showInfo();
   return createdSpecies;
 }
+function initializeResources(){
+  const areaScale=worldScale*worldScale;
+  const seaweedCount=Math.round(DEFAULTS.seaweed*areaScale);
+  const phytoplanktonCount=Math.round(DEFAULTS.phytoplankton*areaScale);
+  const zooplanktonCount=Math.round(DEFAULTS.zooplankton*areaScale);
+  let planted=0,tries=0;
+  while(planted<seaweedCount&&tries++<seaweedCount*10){const p=makeSeaweed(Math.random()*W,Math.random()*H,SEAWEED_MAX_MASS_KG);if(p){plants.push(p);planted++}}
+  for(let i=0;i<phytoplanktonCount;i++)phytoplankton.push(makePhytoplankton(Math.random()*W,Math.random()*H,randomPlanktonHeight(),PLANKTON_MAX_MASS_KG));
+  for(let i=0;i<zooplanktonCount;i++)zooplankton.push(makeZooplankton(Math.random()*W,Math.random()*H,randomPlanktonHeight(),PLANKTON_MAX_MASS_KG*0.5));
+}
 function reset(){
   for(const visual of meshes.values())disposeFishVisual(visual);
   meshes.clear();clearCorpseVisuals();cs=[];plants=[];phytoplankton=[];zooplankton=[];eggs=[];corpses=[];bloodParticles=[];hist=[];species=[];genera=[];speciesIdCounter=0;genusIdCounter=0;selectedSpeciesId=null;selectedGenusId=null;selectedCladeId=null;cladogramRevision++;lastCladogramKey=null;nextCladePruneYear=CLADE_PRUNE_INTERVAL_YEARS;speciesListView='species';speciesRowElements.clear();genusRowElements.clear();speciesTableHeaderView=null;speciesControlsView=null;$('speciesRows').replaceChildren();simulationYears=0;historySampleElapsedYears=0;sel=null;selType=null;$('msg').textContent='';$('speciesDetails').hidden=true;showInfo();
@@ -374,10 +384,7 @@ function reset(){
     const p=randomSeabedPosition(),c=mk(p.x,p.y,initialEnergyKcal,DEFAULTS.massKg,DEFAULTS.diet,DEFAULTS.bodyParts,DEFAULTS.birthMassFraction,0,false);
     c.ageYears=Math.random()*c.lifespanYears*DEFAULTS.initialAgeFraction;classifySpecies(c);cs.push(c);
   }
-  let planted=0,tries=0;
-  while(planted<DEFAULTS.seaweed&&tries++<600){const p=makeSeaweed(Math.random()*W,Math.random()*H,SEAWEED_MAX_MASS_KG);if(p){plants.push(p);planted++}}
-  for(let i=0;i<DEFAULTS.phytoplankton;i++)phytoplankton.push(makePhytoplankton(Math.random()*W,Math.random()*H,randomPlanktonHeight(),PLANKTON_MAX_MASS_KG));
-  for(let i=0;i<DEFAULTS.zooplankton;i++)zooplankton.push(makeZooplankton(Math.random()*W,Math.random()*H,randomPlanktonHeight(),PLANKTON_MAX_MASS_KG*0.5));
+  initializeResources();
   buildGrid();
   hist.push(historySnapshot());
   simulationVisualRevision++;
@@ -829,7 +836,7 @@ function step(yearsElapsed){
     const threat=nearest(c,targeters.get(c)||[]),simRate=stepSimRate;
     if(threat){
       if(c.fleeing<=0){
-        if(c.fleeDelay<=0)c.fleeDelay=FLEE_DELAY_YEARS*simRate;
+        if(c.fleeDelay<=0)c.fleeDelay=c.reactionDelayYears;
         c.fleeDelay-=yearsElapsed;
         if(c.fleeDelay<=0){c.fleeing=FLEE_MEMORY_YEARS*simRate;c.fleeCourseTimer=0}
       }
@@ -1226,17 +1233,17 @@ function updateSpeciesViewControls(){
   $('speciesTitle').textContent=isSpeciesView?'Most populous species':'Most populous genera';
   $('speciesTableLegend').textContent=isSpeciesView
     ?"Values show each species' fixed holotype; click a name for current averages and holotype details."
-    :"Values show each genus founder's holotype; the founder species' living or extinct status is listed.";
+    :"Values show each genus founder's holotype; click a name for current averages and holotype details.";
   for(const button of document.querySelectorAll('#speciesViewControls [data-species-view]')){
     button.setAttribute('aria-pressed',String(button.dataset.speciesView===speciesListView));
   }
   speciesControlsView=speciesListView;
 }
 function updateSpeciesTableHead(){
-  if(speciesTableHeaderView===speciesListView)return speciesListView==='species'?13:14;
+  if(speciesTableHeaderView===speciesListView)return 2+speciesTraitHeaders.length;
   const headers=speciesListView==='species'
     ?['Species','Population',...speciesTraitHeaders]
-    :['Genus','Population','Founding species status',...speciesTraitHeaders];
+    :['Genus','Population',...speciesTraitHeaders];
   const row=document.createElement('tr');
   for(const label of headers){
     const cell=document.createElement('th');cell.scope='col';cell.textContent=label;row.appendChild(cell);
@@ -1253,12 +1260,6 @@ function holotypeTableValues(profile){
     `${(profile.birthMassFraction*100).toFixed(0)}%`,profile.averageEggs.toFixed(2),
     formatCompactNumber(profile.gestationYears,0)
   ];
-}
-function founderSpeciesStatus(genus,speciesById,speciesPopulations){
-  const founder=speciesById.get(genus.foundingSpeciesId);
-  if(!founder)return'Founding species record unavailable';
-  const population=speciesPopulations.get(founder.id)||0;
-  return`${founder.name}: ${population?`Living (${formatCompactNumber(population)})`:'Extinct'}`;
 }
 function updateTaxonRows(rows,tableColumns){
   const tbody=$('speciesRows'),isSpeciesView=speciesListView==='species';
@@ -1290,7 +1291,6 @@ function updateTaxonRows(rows,tableColumns){
     }
     const values=[
       taxon.name,formatCompactNumber(item.population),
-      ...(isSpeciesView?[]:[item.founderStatus]),
       ...holotypeTableValues(isSpeciesView?taxon.holotype:taxon.foundingHolotype)
     ];
     const button=row.cells[0].firstElementChild;
@@ -1665,7 +1665,7 @@ function updateSpeciesTable(){
     const generaById=new Map(genera.map(item=>[item.id,item]));
     for(const [id,population] of genusPopulations){
       const taxon=generaById.get(id);
-      if(taxon)rows.push({taxon,population,founderStatus:founderSpeciesStatus(taxon,speciesById,speciesPopulations)});
+      if(taxon)rows.push({taxon,population});
     }
   }
   rows.sort((a,b)=>b.population-a.population||a.taxon.name.localeCompare(b.taxon.name));

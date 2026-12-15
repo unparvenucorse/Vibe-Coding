@@ -59,6 +59,21 @@ function composeVolumePreservingShapeAdjustments(adjustments){
   }
   return scale;
 }
+function animalBodyGeometry(c){
+  const geometry=sphereG.clone(),positions=geometry.getAttribute('position');
+  const flatten=c.groundSpeed>0?1-clamp(c.swimmingSpeed/c.groundSpeed,0,1):0;
+  for(let i=0;i<positions.count;i++){
+    const x=positions.getX(i),fullness=1+0.16*x;
+    let y=positions.getY(i)*fullness;
+    if(y<0){
+      const depth=Math.min(1,-y/1.02),rounded=1-Math.pow(1-depth,1)*(1+1*depth);
+      y-=flatten*1.2*(1-depth)*rounded;
+    }
+    positions.setXYZ(i,x,y,positions.getZ(i)*fullness);
+  }
+  positions.needsUpdate=true;geometry.computeVertexNormals();
+  return geometry;
+}
 function buildFish(c){
   // Diet controls body color and mouth size; other traits shape the body and fins.
   const d=c.diet,hue=150-d*145;
@@ -72,7 +87,8 @@ function buildFish(c){
     {axis:'height',factor:0.8+0.4*agilityNorm,compensationWeights:{length:1,width:2}}
   ]);
   bodyShape.dorsalScale=dorsalScale;
-  const parts=[[sphereG,M4(0,0,0,bodyShape.length,0.55*bodyShape.height,0.45*bodyShape.width),bc],
+  const bodyGeometry=animalBodyGeometry(c);
+  const parts=[[bodyGeometry,M4(0,0,0,bodyShape.length,0.55*bodyShape.height,0.45*bodyShape.width),bc],
     [mouthG,M4(0.93*bodyShape.length,0,0,0.1,0.05+0.08*d,0.16+0.12*d),MOUTH]];
   const n=Math.round(2+damageNorm*5),len=0.12+0.42*damageNorm,rad=0.02+0.04*damageNorm;
   for(let row=0;row<2;row++)for(let i=0;i<n;i++){
@@ -82,7 +98,7 @@ function buildFish(c){
   }
   const tailParts=[];
   for(const [id,slot] of Object.entries(BODY_PART_SLOTS))(slot.animated?tailParts:parts).push(...slot.render(c.bodyParts[id],bodyShape,M4,bc,fc));
-  const geo=mergeGeos(parts),tg=mergeGeos(tailParts);
+  const geo=mergeGeos(parts),tg=mergeGeos(tailParts);bodyGeometry.dispose();
   const fg=new THREE.Group(),tail=new THREE.Group();
   tail.position.x=-0.95*bodyShape.length;tail.scale.setScalar(tailScale);tail.add(new THREE.Mesh(tg,fishMat));
   fg.add(new THREE.Mesh(geo,fishMat),tail);
@@ -190,7 +206,7 @@ function createFlockMembers(count,radius,heading,speedLimit){
 }
 const singletonFishBatches=new Map();
 function makeSingletonFishBatch(c){
-  const key=[c.swimmingSpeed,c.diet,bodyPartKey(c.bodyParts),c.agility,c.damage].join('|');
+  const key=[c.swimmingSpeed,c.groundSpeed,c.diet,bodyPartKey(c.bodyParts),c.agility,c.damage].join('|');
   let batch=singletonFishBatches.get(key);
   if(batch){batch.references++;return batch}
   const template=buildFish(c),geos=template.userData.geos;

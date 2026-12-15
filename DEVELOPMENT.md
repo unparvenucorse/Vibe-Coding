@@ -112,7 +112,10 @@ change it would include.
   body-colored legs.
   Back contributions (swimming speed / agility / upkeep) are `0 / 0 / 0`,
   `0.025 / 1.6 / 0.02`, and `0.05 / 4.1 / 0.06`. Back fins add no ground speed.
-  Eye upkeep and model opacity interpolate between nodes; no eyes costs zero.
+  Eye upkeep, model opacity, and reaction delay interpolate between nodes.
+  Reaction delays are 1000 years for No eyes, 500 for Photoreceptors, 100 for
+  Complex eyes, and 50 for Compound eyes and Eye stalks. Fleeing uses this
+  delay after a visible threat is detected. No eyes has zero vision upkeep.
   An animal's gene for a slot is a position on one edge, `{from,to,t}`, never a
   node, so parts are normally partial blends. Stats (`swimmingSpeed`, `agility`, `vision`,
   `visionHalfAngle`, upkeep, cached cone cosines) come from `applyBodyPartStats(c)`, which must be called
@@ -124,7 +127,7 @@ change it would include.
   weighted by member count; edges have unit length and equal paths are chosen
   randomly. Body-part graphs must be connected, as checked by the core tests.
   The Design panel selects an edge and its progress for each slot.
-- All animals have a base 0.05 m/year ground speed. A Simple tail adds 0.025
+- All animals have a base 0.025 m/year ground speed. A Simple tail adds 0.025
   m/year, interpolated from No tail; later tail types retain that bonus.
   Small lobopods add 0.05 m/year and Ray fins add 0.025 m/year, interpolated
   along their respective edges. Animals use the faster of ground
@@ -137,6 +140,9 @@ change it would include.
 - The default fish body is 20% longer than the original shape; its height and
   width are each scaled by `1 / sqrt(1.2)` to preserve body volume. Trait-based
   shape adjustments remain volume-preserving and compose with this baseline.
+  Bodies are slightly fuller toward the head; their underside becomes flatter as
+  swimming speed decreases relative to ground speed, without changing simulation
+  mass or collision dimensions.
 - Body-part nodes can associate animation styles through their `animations`
   weights. Contributions interpolate with the body-part gene. The No limbs
   inchworm animation scales both frequency and amplitude by its weight, and

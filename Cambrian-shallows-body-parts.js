@@ -7,27 +7,27 @@ const BODY_PART_SLOTS=Object.freeze({
     nodes:Object.freeze({
       noEyes:Object.freeze({
         label:'No eyes',
-        stats:Object.freeze({visionRangeMeters:0,visionAngleDegrees:270,visionUpkeep:0}),
+        stats:Object.freeze({visionRangeMeters:0,visionAngleDegrees:270,visionUpkeep:0,reactionDelayYears:1000}),
         model:Object.freeze({opacity:0,scale:0.6,thickness:0.3,side:0.37,white:0,pupil:0,compound:0,stalk:0})
       }),
       photoreceptors:Object.freeze({
         label:'Photoreceptors',
-        stats:Object.freeze({visionRangeMeters:10,visionAngleDegrees:270,visionUpkeep:0.03}),
+        stats:Object.freeze({visionRangeMeters:10,visionAngleDegrees:270,visionUpkeep:0.03,reactionDelayYears:500}),
         model:Object.freeze({opacity:1,scale:0.6,thickness:0.3,side:0.37,white:0,pupil:0,compound:0,stalk:0})
       }),
       complexEyes:Object.freeze({
         label:'Complex eyes',
-        stats:Object.freeze({visionRangeMeters:60,visionAngleDegrees:180,visionUpkeep:0.12}),
+        stats:Object.freeze({visionRangeMeters:60,visionAngleDegrees:180,visionUpkeep:0.12,reactionDelayYears:100}),
         model:Object.freeze({opacity:1,scale:0.95,thickness:1,side:0.33,white:1,pupil:0.95,compound:0,stalk:0})
       }),
       compoundEyes:Object.freeze({
         label:'Compound eyes',
-        stats:Object.freeze({visionRangeMeters:30,visionAngleDegrees:270,visionUpkeep:0.06}),
+        stats:Object.freeze({visionRangeMeters:30,visionAngleDegrees:270,visionUpkeep:0.06,reactionDelayYears:50}),
         model:Object.freeze({opacity:1,scale:0.95,thickness:0.15,side:0.37,white:0,pupil:0,compound:1,stalk:0})
       }),
       eyeStalks:Object.freeze({
         label:'Eye stalks',
-        stats:Object.freeze({visionRangeMeters:30,visionAngleDegrees:330,visionUpkeep:0.07}),
+        stats:Object.freeze({visionRangeMeters:30,visionAngleDegrees:330,visionUpkeep:0.07,reactionDelayYears:50}),
         model:Object.freeze({opacity:1,scale:0.95,thickness:0.15,side:0.37,white:0,pupil:0,compound:1,stalk:1})
       })
     }),

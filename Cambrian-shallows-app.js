@@ -351,7 +351,7 @@ const historyMetrics=[
   {key:'plantEnergyKcal',color:'#79aa42',energy:true},
   {key:'otherEnergyKcal',color:'#d28a45',energy:true},
   {key:'swimmingSpeed',color:'#3b82c4',normalize:v=>(v-R.swimmingSpeed[0])/(R.swimmingSpeed[1]-R.swimmingSpeed[0])},
-  {key:'groundSpeed',color:'#9b7745',normalize:v=>v/0.125},
+  {key:'groundSpeed',color:'#9b7745',normalize:v=>v/0.1},
   {key:'maxMassKg',color:'#b98a2e',normalize:v=>(v-R.massKg[0])/(R.massKg[1]-R.massKg[0])},
   {key:'diet',color:'#d0453a',normalize:v=>v},
   {key:'vision',color:'#8a55aa',normalize:v=>(v-R.vision[0])/(R.vision[1]-R.vision[0])},
